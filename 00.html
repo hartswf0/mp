@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Multiplane V.50 // Static-Axis</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100..800&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        :root {
+            --font-main: 'JetBrains Mono', monospace;
+            --c-void: #050505;
+            --c-panel: #0a0a0a;
+            --c-border: #333;
+            --c-active: #00ffff;
+            --c-active-dim: rgba(0, 255, 255, 0.15);
+            --c-text: #aee2ff;
+            --c-text-dim: #5c7a8a;
+            --dock-width: 64px;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--c-void);
+            overflow: hidden;
+            font-family: var(--font-main);
+            color: var(--c-text);
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* --- HARDWARE DOCK (Left) --- */
+        #dock {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: var(--dock-width);
+            height: 100%;
+            background: var(--c-panel);
+            border-right: 1px solid var(--c-border);
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            padding: 10px 0;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .dock-btn {
+            width: 40px;
+            height: 40px;
+            border: 1px solid var(--c-border);
+            background: transparent;
+            color: var(--c-text-dim);
+            font-family: var(--font-main);
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.1s ease;
+        }
+
+        .dock-btn:active,
+        .dock-btn.active {
+            border-color: var(--c-active);
+            color: var(--c-active);
+            box-shadow: 0 0 8px var(--c-active-dim);
+        }
+
+        .dock-spacer {
+            flex-grow: 1;
+        }
+
+        /* --- VIEWPORT HUD --- */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: var(--dock-width);
+            right: 0;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+            padding: 20px;
+        }
+
+        #hud-header {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 11px;
+            color: var(--c-text-dim);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        #hud-header span {
+            color: var(--c-active);
+            font-weight: 700;
+        }
+
+        #notch-index {
+            position: absolute;
+            top: 50%;
+            right: 20px;
+            transform: translateY(-50%);
+            font-size: 48px;
+            font-weight: 200;
+            color: var(--c-active-dim);
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.1);
+        }
+
+        /* --- UTILITY TRAY (Bottom) --- */
+        #tray {
+            position: absolute;
+            bottom: 0;
+            left: var(--dock-width);
+            right: 0;
+            background: rgba(10, 10, 10, 0.9);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid var(--c-border);
+            z-index: 20;
+            transform: translateY(calc(100% - 30px));
+            transition: transform 0.3s cubic-bezier(0.2, 1, 0.3, 1);
+            display: flex;
+            flex-direction: column;
+        }
+
+        #tray.open {
+            transform: translateY(0);
+        }
+
+        #tray-handle {
+            height: 30px;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: var(--c-text-dim);
+            cursor: pointer;
+            background: linear-gradient(to bottom, #111, #0a0a0a);
+            pointer-events: auto;
+        }
+
+        #tray-content {
+            padding: 20px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .control-label {
+            font-size: 10px;
+            color: var(--c-text-dim);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+            pointer-events: auto;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 12px;
+            width: 12px;
+            background: var(--c-active);
+            cursor: pointer;
+            margin-top: -5px;
+            box-shadow: 0 0 5px var(--c-active);
+        }
+
+        input[type="range"]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 2px;
+            background: var(--c-border);
+        }
+
+        /* Hidden Inputs */
+        #file-input {
+            display: none;
+        }
+
+        #intro-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            pointer-events: auto;
+        }
+
+        #intro-overlay h1 {
+            font-weight: 300;
+            margin-bottom: 10px;
+            color: var(--c-active);
+        }
+
+        #intro-overlay p {
+            font-size: 12px;
+            color: var(--c-text-dim);
+            max-width: 400px;
+            line-height: 1.5;
+        }
+
+        #start-btn {
+            margin-top: 30px;
+            padding: 10px 30px;
+            border: 1px solid var(--c-active);
+            color: var(--c-active);
+            background: transparent;
+            font-family: var(--font-main);
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="intro-overlay">
+        <h1>MULTI.V.50</h1>
+        <p>STATIC-AXIS RECONSTRUCTOR<br>Touch to Initialize System & Audio Core</p>
+        <button id="start-btn">INITIALIZE</button>
+    </div>
+
+    <!-- HARDWARE DOCK -->
+    <nav id="dock">
+        <div class="dock-btn" id="btn-view" title="Toggle View">VIEW</div>
+        <div class="dock-btn" id="btn-mode" title="Research Mode">MODE</div>
+        <div class="dock-spacer"></div>
+        <div class="dock-btn" id="btn-cam" title="Camera Input">CAM</div>
+        <div class="dock-btn" id="btn-load" title="Load Image">LOAD</div>
+        <div class="dock-btn" id="btn-snap" title="Snapshot">SNAP</div>
+        <div class="dock-spacer"></div>
+        <div class="dock-btn" id="btn-reset" title="Reset Axis">RST</div>
+    </nav>
+
+    <!-- CANVAS -->
+    <div id="canvas-container"></div>
+
+    <!-- HUD -->
+    <div id="hud">
+        <div id="hud-header">
+            SYS: <span id="status-sys">ONLINE</span> // MODE: <span id="status-mode">LUMA</span><br>
+            SRC: <span id="status-src">NULL</span>
+        </div>
+        <div id="notch-index">Z_00</div>
+    </div>
+
+    <!-- UTILITY TRAY -->
+    <div id="tray">
+        <div id="tray-handle">/// CONTROL_MATRIX ///</div>
+        <div id="tray-content">
+            <div class="control-group">
+                <div class="control-label"><span>SHADOW_BURN</span><span id="val-burn">0.1</span></div>
+                <input type="range" id="sl-burn" min="0" max="0.5" step="0.01" value="0.1">
+            </div>
+
+
+            <div class="control-group">
+                <div class="control-label"><span>GRID_RES</span><span id="val-res">1.0</span></div>
+                <input type="range" id="sl-res" min="0.5" max="2.0" step="0.1" value="1.0">
+            </div>
+            <div class="control-group">
+                <div class="control-label"><span>VOL_SPREAD</span><span id="val-spread">0.15</span></div>
+                <input type="range" id="sl-spread" min="0.01" max="0.5" step="0.01" value="0.15">
+            </div>
+            <div class="control-group">
+                <div class="control-label"><span>SIG_GAIN</span><span id="val-gain">1.2</span></div>
+                <input type="range" id="sl-gain" min="0.5" max="3.0" step="0.1" value="1.2">
+            </div>
+            <div class="control-group">
+                <div class="control-label"><span>EXPOSURE</span><span id="val-exp">1.0</span></div>
+                <input type="range" id="sl-exp" min="0.1" max="2.0" step="0.05" value="1.0">
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="file-input" accept="image/*">
+
+    <script>
+        /**
+         * MULTIPLANE V.50 - SINGLE FILE COMPILATION
+         * * Engine: Three.js (InstancedMesh)
+         * Physics: Inertial Spring-Damped Scroll
+         * Audio: Web Audio API (Oscillator Synthesis)
+         * Processing: Canvas 2D -> Shader Uniforms
+         */
+
+        // --- CONFIGURATION ---
+        const CONFIG = {
+            layers: 24,
+            gridSize: 32, // 32x32 splats per layer
+            baseColor: new THREE.Color(0xaee2ff),
+            bgColor: new THREE.Color(0x050505),
+        };
+
+        const STATE = {
+            viewMode: 0, // 0: Tactical, 1: Optical
+            researchMode: 0, // 0: Luma, 1: Mass, 2: Contour, 3: Chroma
+            sourceType: 'PROCEDURAL', // 'PROCEDURAL', 'IMAGE', 'CAMERA'
+
+            // Physics State
+            scroll: 0,
+            targetScroll: 0,
+            velocity: 0,
+            isDragging: false,
+            lastTouchY: 0,
+
+            // Shader Uniforms State
+            shadowBurn: 0.1,
+            gridScale: 1.0,
+            volSpread: 0.15,
+            volSpread: 0.15,
+            sigGain: 1.2,
+            exposure: 1.0
+        };
+
+        const MODES = ['LUMA', 'MASS', 'CONTOUR', 'CHROMA'];
+
+        // --- AUDIO ENGINE ---
+        const AudioEngine = {
+            ctx: null,
+
+            init: function () {
+                window.AudioContext = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioContext();
+            },
+
+            resume: function () {
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+
+            playTick: function (val) {
+                if (!this.ctx) return;
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                // Mechanical Tick: Triangle wave, short decay
+                osc.type = 'triangle';
+                // Randomize pitch slightly to prevent fatigue
+                osc.frequency.setValueAtTime(800 + (Math.random() * 200), t);
+
+                gain.gain.setValueAtTime(0.05, t);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(t);
+                osc.stop(t + 0.05);
+            },
+
+            playThud: function () {
+                if (!this.ctx) return;
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                // Impact Thud: Sawtooth, Lowpass, Pitch Drop
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, t);
+                osc.frequency.exponentialRampToValueAtTime(40, t + 0.1);
+
+                filter.type = 'lowpass';
+                filter.frequency.value = 400;
+
+                gain.gain.setValueAtTime(0.2, t);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(t);
+                osc.stop(t + 0.15);
+            }
+        };
+
+        // --- IMAGE PROCESSING ---
+        const Processor = {
+            canvas: document.createElement('canvas'),
+            ctx: null,
+            width: 512,
+            height: 512,
+            videoEl: null,
+            stream: null,
+
+            init: function () {
+                this.canvas.width = this.width;
+                this.canvas.height = this.height;
+                this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+
+                // Generate procedural gradient as default
+                this.generateProcedural();
+            },
+
+            generateProcedural: function () {
+                const ctx = this.ctx;
+                const w = this.width;
+                const h = this.height;
+
+                // Create a data pattern
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0, 0, w, h);
+
+                // Draw some shapes
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                ctx.arc(w / 2, h / 2, 100, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.fillStyle = '#fff';
+                for (let i = 0; i < 20; i++) {
+                    const x = Math.random() * w;
+                    const y = Math.random() * h;
+                    const r = Math.random() * 20 + 5;
+                    ctx.beginPath();
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                STATE.sourceType = 'PROCEDURAL';
+                Engine.updateTexture(this.canvas);
+            },
+
+            processSource: function (source) {
+                // Draw source to canvas
+                this.ctx.drawImage(source, 0, 0, this.width, this.height);
+                let imageData = this.ctx.getImageData(0, 0, this.width, this.height);
+
+                // Apply Research Mode Filters (CPU side for flexibility)
+                if (STATE.researchMode === 1) { // MASS (Blur)
+                    // Simple Box Blur
+                    // (Omitting full gaussian kernel for speed, using simple downscale/upscale logic simulation)
+                    this.ctx.filter = 'blur(8px)';
+                    this.ctx.drawImage(this.canvas, 0, 0);
+                    this.ctx.filter = 'none'; // reset
+                }
+                else if (STATE.researchMode === 2) { // CONTOUR (Sobel-ish)
+                    // We'll do a simple difference filter
+                    const temp = document.createElement('canvas');
+                    temp.width = this.width; temp.height = this.height;
+                    const tCtx = temp.getContext('2d');
+                    tCtx.translate(-1, -1);
+                    tCtx.drawImage(this.canvas, 0, 0);
+                    tCtx.setTransform(1, 0, 0, 1, 0, 0);
+
+                    this.ctx.globalCompositeOperation = 'difference';
+                    this.ctx.drawImage(temp, 0, 0);
+                    this.ctx.globalCompositeOperation = 'source-over';
+                    // Invert to make edges white
+                    this.ctx.filter = 'invert(1)';
+                    this.ctx.drawImage(this.canvas, 0, 0);
+                    this.ctx.filter = 'none';
+                }
+
+                Engine.updateTexture(this.canvas);
+            },
+
+            startCamera: async function () {
+                try {
+                    if (this.stream) {
+                        this.stream.getTracks().forEach(track => track.stop());
+                    }
+                    this.stream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: 'environment' }
+                    });
+                    this.videoEl = document.createElement('video');
+                    this.videoEl.autoplay = true;
+                    this.videoEl.muted = true;
+                    this.videoEl.playsInline = true;
+                    this.videoEl.srcObject = this.stream;
+                    await this.videoEl.play();
+                    STATE.sourceType = 'CAMERA';
+                    document.getElementById('status-src').textContent = 'LIVE_CAM';
+                } catch (e) {
+                    console.error("Camera failed", e);
+                    document.getElementById('status-src').textContent = 'CAM_ERR';
+                }
+            },
+
+            handleFile: function (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        STATE.sourceType = 'IMAGE';
+                        this.processSource(img);
+                        document.getElementById('status-src').textContent = 'FILE_IMG';
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            },
+
+            tick: function () {
+                if (STATE.sourceType === 'CAMERA' && this.videoEl) {
+                    this.processSource(this.videoEl);
+                } else if (STATE.researchMode !== 0 && STATE.sourceType === 'IMAGE') {
+                    // Re-process static image if mode changed
+                    // (Logic simplified: In a real app we'd cache original)
+                }
+            }
+        };
+
+        // --- THREE.JS ENGINE ---
+        const Engine = {
+            scene: null,
+            camera: null,
+            renderer: null,
+            material: null,
+            mesh: null,
+            texture: null,
+
+            init: function () {
+                const container = document.getElementById('canvas-container');
+
+                // Scene
+                this.scene = new THREE.Scene();
+                this.scene.background = CONFIG.bgColor;
+                // Fog for depth cuing
+                this.scene.fog = new THREE.FogExp2(CONFIG.bgColor.getHex(), 0.15);
+
+                // Camera
+                this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+                this.updateCamera();
+
+                // Renderer
+                this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Cap pixel ratio
+                container.appendChild(this.renderer.domElement);
+
+                // Texture
+                this.texture = new THREE.CanvasTexture(Processor.canvas);
+                this.texture.minFilter = THREE.LinearFilter;
+                this.texture.magFilter = THREE.LinearFilter;
+
+                // Geometry: Plane for splats
+                const geometry = new THREE.PlaneGeometry(1, 1);
+
+                // Custom Shader Material
+                this.material = new THREE.ShaderMaterial({
+                    uniforms: {
+                        uTexture: { value: this.texture },
+                        uLayerCount: { value: CONFIG.layers },
+                        uScroll: { value: 0 },
+                        uBurn: { value: STATE.shadowBurn },
+                        uSpread: { value: STATE.volSpread },
+                        uGain: { value: STATE.sigGain },
+                        uExposure: { value: STATE.exposure },
+                        uColor: { value: CONFIG.baseColor },
+                        uTime: { value: 0 },
+                        uIsChroma: { value: 0.0 } // 0 = mono, 1 = color
+                    },
+                    vertexShader: `
+                uniform float uScroll;
+                uniform float uLayerCount;
+                attribute float aLayerIndex;
+                attribute vec2 aGridPos; // 0..1, 0..1
+                
+                varying vec2 vUv;
+                varying float vLayerIndex;
+                varying vec2 vGridPos;
+
+                void main() {
+                    vUv = uv;
+                    vLayerIndex = aLayerIndex;
+                    vGridPos = aGridPos;
+
+                    // Grid Layout
+                    // Map aGridPos (0..1) to world X/Y (-2..2)
+                    vec3 pos = position;
+                    float scale = 0.15; // Base splat size
+                    
+                    vec3 worldPos = vec3(
+                        (aGridPos.x - 0.5) * 4.0, 
+                        (aGridPos.y - 0.5) * 4.0, 
+                        0.0
+                    );
+                    
+                    // Z-Positioning
+                    // Calculate base Z based on layer index
+                    float layerZ = (aLayerIndex - (uLayerCount * 0.5)) * 0.2; // 0.2 spacing
+                    
+                    // Apply Scroll
+                    // Scroll moves the whole rack. 
+                    float scrolledZ = layerZ + (uScroll * 0.2);
+                    
+                    // Billboard effect (always face camera? No, rigid rack)
+                    // Just place them
+                    
+                    vec3 finalPos = worldPos + vec3(pos.x * scale, pos.y * scale, scrolledZ);
+
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(finalPos, 1.0);
+                }
+            `,
+                    fragmentShader: `
+                uniform sampler2D uTexture;
+                uniform float uLayerCount;
+                uniform float uBurn;
+                uniform float uSpread;
+                uniform float uGain;
+                uniform float uExposure;
+                uniform vec3 uColor;
+                uniform float uIsChroma;
+                
+                varying vec2 vUv;
+                varying float vLayerIndex;
+                varying vec2 vGridPos;
+
+                void main() {
+                    // Sample the source image at the grid position
+                    vec4 texColor = texture2D(uTexture, vGridPos);
+                    
+                    // Determine Signal (Luminance)
+                    float signal = dot(texColor.rgb, vec3(0.299, 0.587, 0.114));
+                    
+                    // Spectral Slicing Logic
+                    // This layer (vLayerIndex) targets a specific signal value
+                    float targetSignal = vLayerIndex / (uLayerCount - 1.0);
+                    
+                    // Calculate Gaussian Weight
+                    float diff = signal - targetSignal;
+                    float weight = exp(-(diff * diff) / (2.0 * uSpread * uSpread));
+                    
+                    // Apply Gain and Burn
+                    float alpha = weight * pow(signal, uGain);
+                    alpha *= uExposure; // Scale opacity by exposure
+                    
+                    if (alpha < uBurn) discard;
+                    
+                    // Radial diffusion for the splat shape itself
+                    float dist = distance(vUv, vec2(0.5));
+                    float shapeAlpha = 1.0 - smoothstep(0.3, 0.5, dist);
+                    
+                    vec3 finalColor = uIsChroma > 0.5 ? texColor.rgb : uColor;
+                    
+                    // Add some brightness based on alpha
+                    finalColor += vec3(0.1); 
+
+                    gl_FragColor = vec4(finalColor, alpha * shapeAlpha);
+                }
+            `,
+                    transparent: true,
+                    depthWrite: false,
+                    depthTest: true,
+                    blending: THREE.AdditiveBlending
+                });
+
+                // Instanced Mesh Setup
+                const count = CONFIG.layers * CONFIG.gridSize * CONFIG.gridSize;
+                this.mesh = new THREE.InstancedMesh(geometry, this.material, count);
+
+                // Fill Attributes
+                const aLayerIndex = new Float32Array(count);
+                const aGridPos = new Float32Array(count * 2);
+                const dummy = new THREE.Object3D();
+
+                let i = 0;
+                for (let l = 0; l < CONFIG.layers; l++) {
+                    for (let y = 0; y < CONFIG.gridSize; y++) {
+                        for (let x = 0; x < CONFIG.gridSize; x++) {
+                            // Set instance matrix (mostly identity, shader does positioning)
+                            dummy.position.set(0, 0, 0);
+                            dummy.updateMatrix();
+                            this.mesh.setMatrixAt(i, dummy.matrix);
+
+                            aLayerIndex[i] = l;
+                            aGridPos[i * 2] = x / (CONFIG.gridSize - 1);
+                            aGridPos[i * 2 + 1] = 1.0 - (y / (CONFIG.gridSize - 1)); // Flip Y
+
+                            i++;
+                        }
+                    }
+                }
+
+                this.mesh.geometry.setAttribute('aLayerIndex', new THREE.InstancedBufferAttribute(aLayerIndex, 1));
+                this.mesh.geometry.setAttribute('aGridPos', new THREE.InstancedBufferAttribute(aGridPos, 2));
+
+                this.scene.add(this.mesh);
+
+                window.addEventListener('resize', this.onResize.bind(this));
+            },
+
+            updateCamera: function () {
+                if (STATE.viewMode === 0) { // Tactical
+                    this.camera.position.set(2, -2, 4);
+                    this.camera.up.set(0, 0, 1); // Z-up for engineering view
+                    this.camera.lookAt(0, 0, 0);
+                } else { // Optical (Top Down)
+                    this.camera.position.set(0, 0, 6);
+                    this.camera.up.set(0, 1, 0);
+                    this.camera.lookAt(0, 0, 0);
+                }
+            },
+
+            updateTexture: function (canvas) {
+                if (this.texture) {
+                    this.texture.needsUpdate = true;
+                }
+            },
+
+            updateUniforms: function () {
+                if (!this.material) return;
+                this.material.uniforms.uScroll.value = STATE.scroll;
+                this.material.uniforms.uBurn.value = STATE.shadowBurn;
+                this.material.uniforms.uSpread.value = STATE.volSpread;
+                this.material.uniforms.uGain.value = STATE.sigGain;
+                this.material.uniforms.uExposure.value = STATE.exposure;
+                this.material.uniforms.uIsChroma.value = STATE.researchMode === 3 ? 1.0 : 0.0;
+                this.material.uniforms.uTime.value += 0.01;
+            },
+
+            render: function () {
+                this.updateUniforms();
+                this.renderer.render(this.scene, this.camera);
+            },
+
+            onResize: function () {
+                this.camera.aspect = window.innerWidth / window.innerHeight;
+                this.camera.updateProjectionMatrix();
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+        };
+
+        // --- INTERACTION & PHYSICS ---
+        const Interaction = {
+            init: function () {
+                // Physics Loop
+                this.physicsLoop();
+
+                // Touch Listeners
+                const c = document.getElementById('canvas-container');
+                c.addEventListener('pointerdown', this.onPointerDown.bind(this));
+                window.addEventListener('pointermove', this.onPointerMove.bind(this));
+                window.addEventListener('pointerup', this.onPointerUp.bind(this));
+
+                // UI Listeners
+                document.getElementById('start-btn').addEventListener('click', () => {
+                    document.getElementById('intro-overlay').style.display = 'none';
+                    AudioEngine.init();
+                    AudioEngine.resume();
+                });
+
+                // Dock Buttons
+                document.getElementById('btn-view').addEventListener('click', () => {
+                    STATE.viewMode = (STATE.viewMode + 1) % 2;
+                    Engine.updateCamera();
+                });
+
+                document.getElementById('btn-mode').addEventListener('click', () => {
+                    STATE.researchMode = (STATE.researchMode + 1) % 4;
+                    document.getElementById('status-mode').textContent = MODES[STATE.researchMode];
+                    // Trigger reprocessing if using static image
+                    if (STATE.sourceType === 'IMAGE') Processor.processSource(Processor.canvas);
+                });
+
+                document.getElementById('btn-cam').addEventListener('click', () => {
+                    Processor.startCamera();
+                });
+
+                document.getElementById('btn-load').addEventListener('click', () => {
+                    document.getElementById('file-input').click();
+                });
+
+                document.getElementById('file-input').addEventListener('change', (e) => {
+                    if (e.target.files && e.target.files[0]) {
+                        Processor.handleFile(e.target.files[0]);
+                    }
+                });
+
+                document.getElementById('btn-snap').addEventListener('click', () => {
+                    Engine.renderer.render(Engine.scene, Engine.camera);
+                    const data = Engine.renderer.domElement.toDataURL('image/png');
+                    const a = document.createElement('a');
+                    a.href = data;
+                    a.download = `V50_SCAN_${Date.now()}.png`;
+                    a.click();
+                });
+
+                document.getElementById('btn-reset').addEventListener('click', () => {
+                    STATE.targetScroll = 0;
+                    STATE.velocity = 0;
+                });
+
+                // Tray Toggle
+                const tray = document.getElementById('tray');
+                document.getElementById('tray-handle').addEventListener('click', () => {
+                    tray.classList.toggle('open');
+                });
+
+                // Sliders
+                const bindSlider = (id, prop, displayId) => {
+                    const el = document.getElementById(id);
+                    const disp = document.getElementById(displayId);
+                    el.addEventListener('input', (e) => {
+                        const val = parseFloat(e.target.value);
+                        STATE[prop] = val;
+                        disp.textContent = val.toFixed(2);
+                    });
+                };
+
+                bindSlider('sl-burn', 'shadowBurn', 'val-burn');
+                bindSlider('sl-res', 'gridScale', 'val-res'); // Not implemented in shader for simplicity, but hooked up
+                bindSlider('sl-spread', 'volSpread', 'val-spread');
+                bindSlider('sl-gain', 'sigGain', 'val-gain');
+                bindSlider('sl-exp', 'exposure', 'val-exp');
+            },
+
+            onPointerDown: function (e) {
+                STATE.isDragging = true;
+                STATE.lastTouchY = e.clientY;
+                STATE.velocity = 0;
+                AudioEngine.resume();
+            },
+
+            onPointerMove: function (e) {
+                if (!STATE.isDragging) return;
+
+                const deltaY = e.clientY - STATE.lastTouchY;
+                STATE.lastTouchY = e.clientY;
+
+                // Map pixel delta to scroll units
+                const speed = 0.05;
+                STATE.targetScroll += deltaY * speed;
+
+                // Track velocity for inertia
+                STATE.velocity = deltaY * speed;
+            },
+
+            onPointerUp: function () {
+                STATE.isDragging = false;
+            },
+
+            physicsLoop: function () {
+                requestAnimationFrame(this.physicsLoop.bind(this));
+
+                // Inertia
+                if (!STATE.isDragging) {
+                    STATE.targetScroll += STATE.velocity;
+                    STATE.velocity *= 0.95; // Damping
+                }
+
+                // Spring Boundaries (0 to 24ish)
+                // Actually scroll represents offset. Let's clamp soft
+                const min = -10;
+                const max = 34; // 24 layers + buffer
+
+                if (!STATE.isDragging) {
+                    if (STATE.targetScroll < min) {
+                        STATE.targetScroll += (min - STATE.targetScroll) * 0.1;
+                        if (Math.abs(STATE.targetScroll - min) < 0.1 && Math.abs(STATE.velocity) > 0.1) AudioEngine.playThud();
+                    } else if (STATE.targetScroll > max) {
+                        STATE.targetScroll += (max - STATE.targetScroll) * 0.1;
+                        if (Math.abs(STATE.targetScroll - max) < 0.1 && Math.abs(STATE.velocity) > 0.1) AudioEngine.playThud();
+                    }
+                }
+
+                // Smooth interpolate actual scroll to target
+                const lastScroll = STATE.scroll;
+                STATE.scroll += (STATE.targetScroll - STATE.scroll) * 0.2;
+
+                // Check for Notch Tick
+                // One unit = one layer? In shader, layer spacing is 0.2.
+                // Let's say 1 UI scroll unit = 1 layer shift
+                const lastIdx = Math.floor(lastScroll);
+                const currIdx = Math.floor(STATE.scroll);
+
+                if (lastIdx !== currIdx) {
+                    AudioEngine.playTick(currIdx);
+                    // Update HUD
+                    const hudIdx = Math.abs(currIdx % 24);
+                    const str = hudIdx < 10 ? `0${hudIdx}` : `${hudIdx}`;
+                    document.getElementById('notch-index').textContent = `Z_${str}`;
+                }
+            }
+        };
+
+        // --- MAIN BOOTSTRAP ---
+        function init() {
+            Processor.init();
+            Engine.init();
+            Interaction.init();
+
+            // Render Loop
+            function animate() {
+                requestAnimationFrame(animate);
+                Processor.tick();
+                Engine.render();
+            }
+            animate();
+        }
+
+        // Start
+        init();
+
+    </script>
+</body>
+
+</html>

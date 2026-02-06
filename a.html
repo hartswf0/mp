@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Multiplane V.50 | Pipeline Gamma</title>
+    <style>
+        :root {
+            --bg: #0a0a0a;
+            --panel: #111;
+            --accent: #00f0ff;
+            --text: #cfcfcf;
+            --font-mono: 'Menlo', 'Monaco', 'Courier New', monospace;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            display: grid;
+            grid-template-rows: auto 1fr auto;
+        }
+
+        /* --- HEADER --- */
+        header {
+            padding: 12px 20px;
+            background: var(--panel);
+            border-bottom: 1px solid #222;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            color: var(--accent);
+            text-transform: uppercase;
+        }
+
+        .meta {
+            font-size: 10px;
+            color: #666;
+            font-family: var(--font-mono);
+        }
+
+        /* --- MAIN STAGE --- */
+        main {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            perspective: 1000px;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #1a1a1a 0%, #000 100%);
+        }
+
+        #volume-stage {
+            position: relative;
+            width: 320px;
+            height: 240px;
+            transform-style: preserve-3d;
+            transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        .layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            image-rendering: pixelated;
+            /* Matching Section 7.3 low-res strategy */
+            transition: transform 0.3s ease-out, opacity 0.3s;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            backface-visibility: hidden;
+        }
+
+        /* --- CONTROLS --- */
+        #controls {
+            background: rgba(17, 17, 17, 0.9);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-top: 1px solid #222;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 20px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            z-index: 10;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        label {
+            color: #888;
+            text-transform: uppercase;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 4px;
+            background: #333;
+            appearance: none;
+            border-radius: 2px;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .toggle-row {
+            display: flex;
+            background: #222;
+            border-radius: 4px;
+            padding: 2px;
+        }
+
+        .toggle-btn {
+            flex: 1;
+            background: transparent;
+            border: none;
+            color: #666;
+            padding: 6px;
+            font-size: 10px;
+            cursor: pointer;
+            border-radius: 2px;
+            font-family: var(--font-mono);
+            transition: all 0.2s;
+        }
+
+        .toggle-btn.active {
+            background: #444;
+            color: #fff;
+        }
+
+        .toggle-btn.oklab-active {
+            background: var(--accent);
+            color: #000;
+            font-weight: bold;
+        }
+
+        /* --- OVERLAYS --- */
+        #start-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        button.primary {
+            background: var(--accent);
+            color: #000;
+            border: none;
+            padding: 12px 24px;
+            font-family: var(--font-mono);
+            font-weight: bold;
+            letter-spacing: 1px;
+            cursor: pointer;
+            clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+            transition: transform 0.1s;
+        }
+
+        button.primary:hover {
+            transform: scale(1.05);
+        }
+
+        #debug-canvas {
+            display: none;
+        }
+
+        video {
+            display: none;
+        }
+
+        .stat-value {
+            color: var(--accent);
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <div>
+            <h1>Multiplane V.50</h1>
+            <div class="meta">STATIC-AXIS RECONSTRUCTOR // PIPELINE GAMMA</div>
+        </div>
+        <div class="meta" id="fps-counter">00 FPS</div>
+    </header>
+
+    <main id="main-view">
+        <div id="volume-stage">
+            <!-- Layers injected here -->
+        </div>
+
+        <div id="start-overlay">
+            <button class="primary" id="btn-init">INITIALIZE SENSOR</button>
+            <p style="font-family: var(--font-mono); font-size: 10px; color: #666; margin-top: 10px;">
+                REQUIRES CAMERA • CPU PROCESSING
+            </p>
+        </div>
+    </main>
+
+    <div id="controls">
+        <!-- Section 9 Experiment -->
+        <div class="control-group">
+            <label>Color Space (Exp. 9)</label>
+            <div class="toggle-row">
+                <button class="toggle-btn" id="mode-hsl">HSL (Legacy)</button>
+                <button class="toggle-btn active oklab-active" id="mode-oklab">OKLAB (V.50)</button>
+            </div>
+        </div>
+
+        <!-- Section 7.3 Tunables -->
+        <div class="control-group">
+            <label>Temporal Inertia (EMA) <span class="stat-value" id="val-inertia">0.80</span></label>
+            <input type="range" id="param-inertia" min="0" max="0.95" step="0.05" value="0.80">
+        </div>
+
+        <div class="control-group">
+            <label>Layer Count (K) <span class="stat-value" id="val-k">4</span></label>
+            <input type="range" id="param-k" min="2" max="6" step="1" value="4">
+        </div>
+
+        <div class="control-group">
+            <label>View Mode</label>
+            <div class="toggle-row">
+                <button class="toggle-btn active" id="view-stack">STACK</button>
+                <button class="toggle-btn" id="view-explode">EXPLODE</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Processing Elements -->
+    <video id="source-video" playsinline autoplay muted></video>
+    <canvas id="proc-canvas"></canvas>
+
+    <script>
+        /**
+         * MULTIPLANE V.50 RECONSTRUCTOR CORE
+         * Based on "Image Decomposition for Volumetric Rendering"
+         * Implements Pipeline Gamma: Subsampled Histogram -> TCA -> Soft Clustering
+         */
+
+        const CONFIG = {
+            width: 160,       // Analysis resolution (Section 7.3: "Fast Path")
+            height: 120,
+            k: 4,             // Number of layers
+            inertia: 0.8,     // EMA Alpha (Section 5.2)
+            fuzziness: 2.0,   // Soft clustering exponent (Section 4.3)
+            useOklab: true,   // Section 1.3
+            isExploded: false
+        };
+
+        // State
+        let isRunning = false;
+        let centroids = [];
+        let layerContexts = [];
+
+        // DOM
+        const video = document.getElementById('source-video');
+        const procCanvas = document.getElementById('proc-canvas');
+        const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+        const stage = document.getElementById('volume-stage');
+
+        // Buffers
+        let pixelBuffer = null; // Stores computed Lightness values (0-1)
+
+        // --- 1. COLOR SPACE ENGINE (Section 1.3 & 8.2) ---
+
+        // Optimized sRGB to Oklab L (Lightness only)
+        // Returns 0.0 - 1.0
+        function getOklabL(r, g, b) {
+            // Linearize sRGB (Approximate for speed as per Section 8.2)
+            let lr = (r / 255.0);
+            let lg = (g / 255.0);
+            let lb = (b / 255.0);
+
+            lr = (lr > 0.04045) ? Math.pow((lr + 0.055) / 1.055, 2.4) : lr / 12.92;
+            lg = (lg > 0.04045) ? Math.pow((lg + 0.055) / 1.055, 2.4) : lg / 12.92;
+            lb = (lb > 0.04045) ? Math.pow((lb + 0.055) / 1.055, 2.4) : lb / 12.92;
+
+            // RGB to LMS
+            const l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+            const m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+            const s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+
+            // Cube Root (Oklab Non-linearity)
+            const l_ = Math.cbrt(l);
+            const m_ = Math.cbrt(m);
+            const s_ = Math.cbrt(s);
+
+            // LMS to Oklab L
+            return 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+        }
+
+        // HSL Lightness (Legacy Control - Section 9)
+        function getHslL(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            return (max + min) / 2;
+        }
+
+        // --- 2. ANALYSIS PIPELINE (Section 7.3) ---
+
+        function initBuffers() {
+            procCanvas.width = CONFIG.width;
+            procCanvas.height = CONFIG.height;
+            pixelBuffer = new Float32Array(CONFIG.width * CONFIG.height);
+            setupLayers();
+        }
+
+        function analyzeFrame() {
+            // 1. Draw video to small analysis canvas
+            procCtx.drawImage(video, 0, 0, CONFIG.width, CONFIG.height);
+            const frameData = procCtx.getImageData(0, 0, CONFIG.width, CONFIG.height);
+            const data = frameData.data;
+
+            // 2. Build Histogram (Section 4.2)
+            const histogram = new Uint32Array(256);
+
+            for (let i = 0; i < pixelBuffer.length; i++) {
+                const r = data[i * 4];
+                const g = data[i * 4 + 1];
+                const b = data[i * 4 + 2];
+
+                let val = CONFIG.useOklab ? getOklabL(r, g, b) : getHslL(r, g, b);
+
+                // Clamp
+                val = Math.max(0, Math.min(1, val));
+                pixelBuffer[i] = val; // Store for clustering later
+
+                // Add to bin
+                const bin = Math.floor(val * 255);
+                histogram[bin]++;
+            }
+
+            return histogram;
+        }
+
+        // --- 3. CLUSTERING ENGINE (Section 5.2 & 8.3) ---
+
+        function updateCentroids(histogram) {
+            const k = CONFIG.k;
+
+            // Initialize or Reseed (TCA - Temporal Cluster Assignment)
+            if (centroids.length !== k) {
+                // If K changed, reset to even spread
+                centroids = Array.from({ length: k }, (_, i) => (i + 1) / (k + 1));
+            }
+
+            // Save previous for EMA
+            const prevCentroids = [...centroids];
+
+            // 1D K-Means (Lloyd's on bins)
+            // We iterate on the 256 bins, not the pixels. Fast!
+            let currentCentroids = [...prevCentroids];
+
+            for (let iter = 0; iter < 5; iter++) {
+                const clusters = new Array(k).fill(0).map(() => ({ sum: 0, count: 0 }));
+
+                for (let bin = 0; bin < 256; bin++) {
+                    const count = histogram[bin];
+                    if (count === 0) continue;
+                    const val = bin / 255.0;
+
+                    // Nearest centroid
+                    let minDist = Infinity;
+                    let bestC = 0;
+                    for (let c = 0; c < k; c++) {
+                        const dist = Math.abs(val - currentCentroids[c]);
+                        if (dist < minDist) { minDist = dist; bestC = c; }
+                    }
+
+                    clusters[bestC].sum += val * count;
+                    clusters[bestC].count += count;
+                }
+
+                // Update
+                for (let c = 0; c < k; c++) {
+                    if (clusters[c].count > 0) {
+                        currentCentroids[c] = clusters[c].sum / clusters[c].count;
+                    }
+                }
+            }
+
+            // Sort to ensure Layer 0 is always deepest (darkest)
+            currentCentroids.sort((a, b) => a - b);
+
+            // Apply EMA (Inertia) - Section 5.2
+            // "Acts as a low-pass filter on layer definitions"
+            const alpha = CONFIG.inertia;
+            for (let c = 0; c < k; c++) {
+                centroids[c] = prevCentroids[c] * alpha + currentCentroids[c] * (1.0 - alpha);
+            }
+        }
+
+        // --- 4. RENDERING & COMPOSITION (Section 4.3) ---
+
+        function setupLayers() {
+            stage.innerHTML = '';
+            layerContexts = [];
+
+            // Aspect ratio correction
+            const aspect = CONFIG.width / CONFIG.height;
+            stage.style.width = '320px';
+            stage.style.height = (320 / aspect) + 'px';
+
+            for (let i = 0; i < CONFIG.k; i++) {
+                const cvs = document.createElement('canvas');
+                cvs.width = CONFIG.width;
+                cvs.height = CONFIG.height;
+                cvs.className = 'layer';
+
+                // CSS Transform for spacing
+                const z = i * 40;
+                cvs.style.transform = `translateZ(${z}px)`;
+                cvs.style.zIndex = i;
+
+                stage.appendChild(cvs);
+                layerContexts.push({
+                    ctx: cvs.getContext('2d'),
+                    imgData: cvs.getContext('2d').createImageData(CONFIG.width, CONFIG.height),
+                    elem: cvs
+                });
+            }
+            updateViewTransforms();
+        }
+
+        function renderLayers() {
+            const w = CONFIG.width;
+            const h = CONFIG.height;
+            const len = pixelBuffer.length;
+            const k = CONFIG.k;
+            const fuzz = CONFIG.fuzziness;
+            const fuzzPower = 2.0 / (fuzz - 1.0); // Precalc for FCM
+
+            // Get source RGB to paint
+            // We need to read the source frame data again or cache it. 
+            // Since procCtx already has it drawn:
+            const sourceData = procCtx.getImageData(0, 0, w, h).data;
+
+            // Clear buffers (set alpha 0)
+            // Optimization: TypedArrays fill is fast
+            // But we have ImageData objects. 
+            // We'll just iterate pixels.
+
+            for (let i = 0; i < len; i++) {
+                const val = pixelBuffer[i];
+                const pIdx = i * 4;
+
+                // 1. Calculate Soft Weights (Section 8.4 implementation)
+                // Using distance to centroids
+
+                const weights = new Float32Array(k);
+                let sumInvDist = 0;
+                let exactMatch = -1;
+
+                // Calc distances
+                for (let c = 0; c < k; c++) {
+                    const d = Math.abs(val - centroids[c]);
+                    if (d < 0.0001) { exactMatch = c; break; }
+                    weights[c] = d; // Temporarily store distance
+                }
+
+                if (exactMatch > -1) {
+                    weights.fill(0);
+                    weights[exactMatch] = 1.0;
+                } else {
+                    // FCM formula
+                    let weightSum = 0;
+                    for (let c = 0; c < k; c++) {
+                        let sumRatio = 0;
+                        for (let j = 0; j < k; j++) {
+                            sumRatio += Math.pow(weights[c] / weights[j], fuzzPower);
+                        }
+                        const u = 1.0 / sumRatio;
+                        weights[c] = u;
+                        weightSum += u; // Should sum to 1, but float errors exist
+                    }
+                }
+
+                // 2. Paint Layers
+                const r = sourceData[pIdx];
+                const g = sourceData[pIdx + 1];
+                const b = sourceData[pIdx + 2];
+
+                for (let c = 0; c < k; c++) {
+                    const lData = layerContexts[c].imgData.data;
+                    const w = weights[c];
+
+                    // Optimization: Skip invisible pixels
+                    if (w < 0.05) {
+                        lData[pIdx + 3] = 0;
+                        continue;
+                    }
+
+                    lData[pIdx] = r;
+                    lData[pIdx + 1] = g;
+                    lData[pIdx + 2] = b;
+                    lData[pIdx + 3] = w * 255; // Alpha mapped to weight
+                }
+            }
+
+            // Put image data
+            for (let c = 0; c < k; c++) {
+                layerContexts[c].ctx.putImageData(layerContexts[c].imgData, 0, 0);
+            }
+        }
+
+        // --- 5. LOOP & INTERACTION ---
+
+        let frameCount = 0;
+        let lastTime = performance.now();
+        const fpsElem = document.getElementById('fps-counter');
+
+        function loop() {
+            if (!isRunning) return;
+
+            const hist = analyzeFrame();
+            updateCentroids(hist);
+            renderLayers();
+
+            // Stats
+            frameCount++;
+            const now = performance.now();
+            if (now - lastTime >= 1000) {
+                fpsElem.textContent = `${frameCount} FPS | PROCESSING: ${(1000 / frameCount).toFixed(1)}ms`;
+                frameCount = 0;
+                lastTime = now;
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        // Camera Init
+        document.getElementById('btn-init').addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'environment' }
+                });
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    video.play();
+                    initBuffers();
+                    isRunning = true;
+                    document.getElementById('start-overlay').style.display = 'none';
+                    loop();
+                };
+            } catch (e) {
+                alert("Camera Access Required. Check Permissions.");
+            }
+        });
+
+        // Controls
+        const btnOklab = document.getElementById('mode-oklab');
+        const btnHsl = document.getElementById('mode-hsl');
+
+        btnOklab.onclick = () => {
+            CONFIG.useOklab = true;
+            btnOklab.classList.add('active', 'oklab-active');
+            btnHsl.classList.remove('active');
+        };
+        btnHsl.onclick = () => {
+            CONFIG.useOklab = false;
+            btnHsl.classList.add('active');
+            btnOklab.classList.remove('active', 'oklab-active');
+        };
+
+        const sInertia = document.getElementById('param-inertia');
+        sInertia.oninput = (e) => {
+            CONFIG.inertia = parseFloat(e.target.value);
+            document.getElementById('val-inertia').textContent = CONFIG.inertia.toFixed(2);
+        };
+
+        const sK = document.getElementById('param-k');
+        sK.onchange = (e) => {
+            CONFIG.k = parseInt(e.target.value);
+            document.getElementById('val-k').textContent = CONFIG.k;
+            centroids = []; // Reset centroids for new K
+            setupLayers();
+        };
+
+        // View Transforms
+        const btnStack = document.getElementById('view-stack');
+        const btnExplode = document.getElementById('view-explode');
+
+        function updateViewTransforms() {
+            if (CONFIG.isExploded) {
+                stage.style.transform = `rotateX(60deg) rotateZ(-30deg) scale(0.6)`;
+                layerContexts.forEach((l, i) => {
+                    l.elem.style.transform = `translateZ(${i * 150}px)`;
+                    l.elem.style.opacity = 0.9;
+                });
+            } else {
+                stage.style.transform = `rotateX(0deg) rotateZ(0deg) scale(1)`;
+                layerContexts.forEach((l, i) => {
+                    l.elem.style.transform = `translateZ(0px)`; // Flat stack
+                    l.elem.style.opacity = 1.0;
+                });
+            }
+        }
+
+        btnStack.onclick = () => {
+            CONFIG.isExploded = false;
+            btnStack.classList.add('active');
+            btnExplode.classList.remove('active');
+            updateViewTransforms();
+        };
+
+        btnExplode.onclick = () => {
+            CONFIG.isExploded = true;
+            btnExplode.classList.add('active');
+            btnStack.classList.remove('active');
+            updateViewTransforms();
+        };
+
+    </script>
+</body>
+
+</html>

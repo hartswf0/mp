@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MULTI-PLANE // INDEX</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        :root {
+            --bg-deep: #0a0a0c;
+            --glass-bg: rgba(255, 255, 255, 0.03);
+            --glass-border: rgba(255, 255, 255, 0.05);
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.2);
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            background-image:
+                radial-gradient(circle at 15% 50%, rgba(99, 102, 241, 0.05) 0%, transparent 25%),
+                radial-gradient(circle at 85% 30%, rgba(139, 92, 246, 0.05) 0%, transparent 25%);
+        }
+
+        .mono {
+            font-family: 'JetBrains+Mono', monospace;
+        }
+
+        .glass-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .glass-card:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .glass-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+            opacity: 0.5;
+        }
+
+        .multiplane-layer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), var(--accent-glow) 0%, transparent 50%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .glass-card:hover .multiplane-layer {
+            opacity: 1;
+        }
+
+        .btn-launch {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.2s;
+        }
+
+        .btn-launch:hover {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: white;
+            box-shadow: 0 0 15px var(--accent-glow);
+        }
+
+        .stagger-1 {
+            animation: fadeUp 0.6s ease 0.1s both;
+        }
+
+        .stagger-2 {
+            animation: fadeUp 0.6s ease 0.2s both;
+        }
+
+        .stagger-3 {
+            animation: fadeUp 0.6s ease 0.3s both;
+        }
+
+        .stagger-4 {
+            animation: fadeUp 0.6s ease 0.4s both;
+        }
+
+        .stagger-5 {
+            animation: fadeUp 0.6s ease 0.5s both;
+        }
+
+        @keyframes fadeUp {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+
+<body class="p-4 md:p-8 lg:p-12 flex flex-col items-center">
+
+    <header class="w-full max-w-lg mb-12 text-center stagger-1">
+        <div
+            class="inline-block px-3 py-1 mb-3 text-[10px] tracking-[0.2em] font-medium text-indigo-400 border border-indigo-500/20 rounded-full bg-indigo-500/5 mono uppercase">
+            Workspace Index
+        </div>
+        <h1 class="text-3xl md:text-4xl font-bold tracking-tight text-white mb-2">MULTI-PLANE</h1>
+        <p class="text-slate-500 text-sm">Stratified Experimentation Layer</p>
+    </header>
+
+    <main class="w-full max-w-lg grid grid-cols-1 gap-4">
+
+        <!-- Experiment 00 -->
+        <a href="00.html" class="glass-card group p-5 flex items-center justify-between stagger-2">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-slate-500 mono mb-1">EXP.00</span>
+                <h2 class="text-lg font-medium text-slate-200 group-hover:text-white transition-colors">Initial Base
+                </h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-slate-400">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+        </a>
+
+        <!-- Experiment 01 -->
+        <a href="01.html" class="glass-card group p-5 flex items-center justify-between stagger-3">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-slate-500 mono mb-1">EXP.01</span>
+                <h2 class="text-lg font-medium text-slate-200 group-hover:text-white transition-colors">Layer
+                    Interaction</h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-slate-400">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+        </a>
+
+        <!-- Experiment 02 -->
+        <a href="02.html" class="glass-card group p-5 flex items-center justify-between stagger-4">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-slate-500 mono mb-1">EXP.02</span>
+                <h2 class="text-lg font-medium text-slate-200 group-hover:text-white transition-colors">Depth Synthesis
+                </h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-slate-400">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+        </a>
+
+        <!-- Experiment 03 -->
+        <a href="03.html" class="glass-card group p-5 flex items-center justify-between stagger-5">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-emerald-400 mono mb-1">EXP.03 // ACTIVE</span>
+                <h2 class="text-lg font-medium text-white">Stratified Perceptual Press</h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-emerald-400 border-emerald-500/30 bg-emerald-500/10">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+        </a>
+
+        <!-- Prime -->
+        <a href="prime.html" class="glass-card group p-5 flex items-center justify-between stagger-5">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-indigo-400 mono mb-1">PRIME</span>
+                <h2 class="text-lg font-medium text-slate-200 group-hover:text-white transition-colors">Prime Core</h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-slate-400">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+            </div>
+        </a>
+
+        <!-- Experiment A -->
+        <a href="a.html" class="glass-card group p-5 flex items-center justify-between stagger-5">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-indigo-400 mono mb-1">EXP.A</span>
+                <h2 class="text-lg font-medium text-slate-200 group-hover:text-white transition-colors">Pipeline Gamma
+                </h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-slate-400">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+        </a>
+
+        <!-- Experiment D -->
+        <a href="d.html" class="glass-card group p-5 flex items-center justify-between stagger-5">
+            <div class="multiplane-layer"></div>
+            <div class="relative z-10 flex flex-col">
+                <span class="text-xs text-indigo-400 mono mb-1">EXP.D</span>
+                <h2 class="text-lg font-medium text-slate-200 group-hover:text-white transition-colors">Static-Axis V.50
+                </h2>
+            </div>
+            <div
+                class="relative z-10 btn-launch rounded-full w-10 h-10 flex items-center justify-center text-slate-400">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+            </div>
+        </a>
+
+    </main>
+
+    <footer class="mt-12 text-center text-[10px] text-slate-600 mono uppercase tracking-widest opacity-50">
+        Local System // Multi-Plane v1.0
+    </footer>
+
+    <script>
+        document.querySelectorAll('.glass-card').forEach(card => {
+            card.addEventListener('mousemove', e => {
+                const rect = card.getBoundingClientRect();
+                const x = ((e.clientX - rect.left) / rect.width) * 100;
+                const y = ((e.clientY - rect.top) / rect.height) * 100;
+                card.querySelector('.multiplane-layer').style.setProperty('--x', `${x}%`);
+                card.querySelector('.multiplane-layer').style.setProperty('--y', `${y}%`);
+            });
+        });
+    </script>
+</body>
+
+</html>

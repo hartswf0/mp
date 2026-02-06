@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Multiplane V.50 Reconstructor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f1115;
+            color: #e2e8f0;
+            font-family: 'Inter', system-ui, sans-serif;
+            overflow: hidden;
+            /* Prevent pull-to-refresh on mobile */
+            touch-action: none;
+        }
+
+        /* 3D Stage for Volumetric Viewing */
+        #stage-container {
+            perspective: 1200px;
+            overflow: hidden;
+            width: 100%;
+            height: 60vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        #volume-stack {
+            position: relative;
+            width: 320px;
+            height: 240px;
+            /* Aspect ratio adjusted dynamically */
+            transform-style: preserve-3d;
+            transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        .layer-plane {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 8px;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+            transition: transform 0.3s ease-out, opacity 0.3s;
+            overflow: hidden;
+            background: rgba(0, 0, 0, 0.1);
+            /* Debug dim */
+        }
+
+        .layer-canvas {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* UI Controls */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        input[type="range"] {
+            accent-color: #38bdf8;
+        }
+
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #38bdf8;
+        }
+
+        .toggle-checkbox:checked+.toggle-label {
+            background-color: #38bdf8;
+        }
+
+        /* Scanline effect for "Tech" feel */
+        .scanlines {
+            background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0.2) 50%, rgba(0, 0, 0, 0.2));
+            background-size: 100% 4px;
+            pointer-events: none;
+            position: absolute;
+            inset: 0;
+            z-index: 50;
+            opacity: 0.3;
+        }
+    </style>
+</head>
+
+<body class="h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="flex justify-between items-center p-4 border-b border-gray-800 bg-gray-900/90 z-10">
+        <div>
+            <h1 class="text-sm font-bold tracking-wider text-cyan-400">MULTIPLANE V.50</h1>
+            <p class="text-[10px] text-gray-400">STATIC-AXIS RECONSTRUCTOR</p>
+        </div>
+        <div id="fps-counter" class="font-mono text-xs text-green-400">00 FPS</div>
+    </header>
+
+    <!-- Main Visualization Area -->
+    <main id="stage-container" class="flex-grow bg-gradient-to-b from-gray-900 to-black">
+        <div class="scanlines"></div>
+
+        <!-- The 3D Stack -->
+        <div id="volume-stack">
+            <!-- Layers injected by JS -->
+        </div>
+
+        <!-- Start/Stop Placeholder -->
+        <div id="start-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 z-40">
+            <button id="btn-start"
+                class="px-8 py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-full shadow-[0_0_20px_rgba(8,145,178,0.5)] transition-all">
+                INITIALIZE SENSOR
+            </button>
+            <p class="mt-4 text-xs text-gray-500">Requires Camera Access • CPU Processing</p>
+        </div>
+    </main>
+
+    <!-- Controls Panel -->
+    <div class="glass-panel p-4 pb-8 rounded-t-2xl z-20 shadow-2xl">
+        <div class="flex justify-center mb-2">
+            <div class="w-12 h-1 bg-gray-600 rounded-full"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4 text-xs font-mono mb-4">
+            <!-- Mode Selection -->
+            <div class="space-y-2">
+                <label class="block text-gray-400">COLOR SPACE</label>
+                <div class="flex bg-gray-800 rounded p-1">
+                    <button id="mode-oklab"
+                        class="flex-1 py-1 rounded bg-cyan-700 text-white transition-colors">OKLAB</button>
+                    <button id="mode-hsl"
+                        class="flex-1 py-1 rounded text-gray-400 hover:text-white transition-colors">HSL</button>
+                </div>
+            </div>
+
+            <!-- View Toggle -->
+            <div class="space-y-2">
+                <label class="block text-gray-400">VISUALIZATION</label>
+                <div class="flex bg-gray-800 rounded p-1">
+                    <button id="view-stack"
+                        class="flex-1 py-1 rounded bg-indigo-600 text-white transition-colors">STACK</button>
+                    <button id="view-explode"
+                        class="flex-1 py-1 rounded text-gray-400 hover:text-white transition-colors">EXPLODE</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sliders -->
+        <div class="space-y-4">
+            <div>
+                <div class="flex justify-between text-xs font-mono text-gray-400 mb-1">
+                    <span>LAYER COUNT (K)</span>
+                    <span id="val-layers">4</span>
+                </div>
+                <input type="range" id="param-layers" min="2" max="6" step="1" value="4"
+                    class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+            </div>
+
+            <div>
+                <div class="flex justify-between text-xs font-mono text-gray-400 mb-1">
+                    <span>TEMPORAL INERTIA (EMA)</span>
+                    <span id="val-inertia">0.85</span>
+                </div>
+                <input type="range" id="param-inertia" min="0" max="0.95" step="0.05" value="0.85"
+                    class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+            </div>
+
+            <div>
+                <div class="flex justify-between text-xs font-mono text-gray-400 mb-1">
+                    <span>EDGE SOFTNESS (FUZZINESS)</span>
+                    <span id="val-softness">2.0</span>
+                </div>
+                <input type="range" id="param-softness" min="1.1" max="5.0" step="0.1" value="2.0"
+                    class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+            </div>
+
+            <div>
+                <div class="flex justify-between text-xs font-mono text-gray-400 mb-1">
+                    <span>STACK OPACITY</span>
+                    <span id="val-opacity">1.0</span>
+                </div>
+                <input type="range" id="param-opacity" min="0.0" max="1.0" step="0.05" value="1.0"
+                    class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Video Source -->
+    <video id="source-video" playsinline autoplay muted class="hidden"></video>
+
+    <script>
+        /**
+         * MULTIPLANE V.50 ENGINE
+         * Based on "Image Decomposition for Volumetric Rendering: cb3d4da2..."
+         * Implements Pipeline Gamma: Subsampled Histogram -> TCA -> Soft Clustering
+         */
+
+        const CONFIG = {
+            analysisWidth: 160, // Very small for speed (Pipeline Gamma)
+            analysisHeight: 120,
+            useOklab: true,
+            k: 4,
+            inertia: 0.85, // Temporal stability
+            fuzziness: 2.0,
+            inertia: 0.85, // Temporal stability
+            fuzziness: 2.0,
+            opacity: 1.0,
+            isExploded: false
+        };
+
+        // State
+        let isRunning = false;
+        let centroids = []; // Stores current layer centers (0.0 - 1.0)
+        let animationFrameId;
+
+        // DOM Elements
+        const video = document.getElementById('source-video');
+        const stackContainer = document.getElementById('volume-stack');
+        const fpsDisplay = document.getElementById('fps-counter');
+
+        // Offscreen Canvases
+        const analysisCanvas = document.createElement('canvas');
+        const analysisCtx = analysisCanvas.getContext('2d', { willReadFrequently: true });
+
+        // Arrays for processing
+        let pixelBuffer = null; // Float32 array for L/Lightness values
+
+        // --- 1. COLOR SPACE UTILITIES ---
+
+        // Convert sRGB (0-255) to Oklab Lightness (0-1)
+        // Optimized implementation from doc section 8.2
+        function sRGBToOklabL(r, g, b) {
+            // Linearize (Approximate for speed as per Pipeline Gamma)
+            // Using a faster approximation than pow(x, 2.4)
+            let lr = (r / 255.0);
+            let lg = (g / 255.0);
+            let lb = (b / 255.0);
+
+            lr = (lr > 0.04045) ? Math.pow((lr + 0.055) / 1.055, 2.4) : lr / 12.92;
+            lg = (lg > 0.04045) ? Math.pow((lg + 0.055) / 1.055, 2.4) : lg / 12.92;
+            lb = (lb > 0.04045) ? Math.pow((lb + 0.055) / 1.055, 2.4) : lb / 12.92;
+
+            // RGB to LMS
+            const l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+            const m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+            const s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+
+            // Cube Root
+            const l_ = Math.cbrt(l);
+            const m_ = Math.cbrt(m);
+            const s_ = Math.cbrt(s);
+
+            // LMS to Oklab L only (we just need L for depth slicing)
+            return 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+        }
+
+        // Standard HSL Lightness for comparison (The "Blue-Shift Verification" control)
+        function rgbToHslL(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            return (max + min) / 2;
+        }
+
+        // --- 2. CORE DECOMPOSITION ENGINE ---
+
+        function initAnalysisBuffers() {
+            analysisCanvas.width = CONFIG.analysisWidth;
+            analysisCanvas.height = CONFIG.analysisHeight;
+            pixelBuffer = new Float32Array(CONFIG.analysisWidth * CONFIG.analysisHeight);
+        }
+
+        // Capture frame, downsample, and extract Lightness map
+        function analyzeFrame() {
+            // Draw video to small analysis canvas
+            analysisCtx.drawImage(video, 0, 0, CONFIG.analysisWidth, CONFIG.analysisHeight);
+
+            const frameData = analysisCtx.getImageData(0, 0, CONFIG.analysisWidth, CONFIG.analysisHeight);
+            const data = frameData.data; // RGBA
+            const len = data.length;
+            let pIdx = 0;
+
+            // Build Histogram on the fly for K-Means
+            const histogram = new Uint32Array(256);
+
+            for (let i = 0; i < len; i += 4) {
+                const r = data[i];
+                const g = data[i + 1];
+                const b = data[i + 2];
+
+                let lVal = 0;
+                if (CONFIG.useOklab) {
+                    lVal = sRGBToOklabL(r, g, b);
+                } else {
+                    lVal = rgbToHslL(r, g, b);
+                }
+
+                // Clamp 0-1
+                lVal = Math.max(0, Math.min(1, lVal));
+
+                // Store in float buffer for soft masking later
+                pixelBuffer[pIdx++] = lVal;
+
+                // Add to histogram (quantize to 8-bit for clustering speed)
+                const bin = Math.floor(lVal * 255);
+                histogram[bin]++;
+            }
+
+            return histogram;
+        }
+
+        // 1D K-Means with Temporal Cluster Assignment (TCA) and EMA
+        // Implements doc section 8.3
+        function updateCentroids(histogram) {
+            const k = CONFIG.k;
+
+            // Initialize centroids if empty or size changed
+            if (centroids.length !== k) {
+                // Spread evenly 0..1 initially
+                centroids = Array.from({ length: k }, (_, i) => (i + 1) / (k + 1));
+            }
+
+            // Copy for EMA previous state
+            const prevCentroids = [...centroids];
+
+            // Fast K-Means (Lloyd's on bins) - 5 iterations usually enough for temporal stability
+            let currentCentroids = [...prevCentroids];
+
+            for (let iter = 0; iter < 5; iter++) {
+                const clusters = new Array(k).fill(0).map(() => ({ sum: 0, count: 0 }));
+
+                // Assign every bin 0-255 to nearest centroid
+                for (let bin = 0; bin < 256; bin++) {
+                    const count = histogram[bin];
+                    if (count === 0) continue;
+
+                    const val = bin / 255.0; // Normalize 0-1
+
+                    let minDist = Infinity;
+                    let bestC = 0;
+
+                    for (let c = 0; c < k; c++) {
+                        const dist = Math.abs(val - currentCentroids[c]);
+                        if (dist < minDist) {
+                            minDist = dist;
+                            bestC = c;
+                        }
+                    }
+
+                    clusters[bestC].sum += val * count;
+                    clusters[bestC].count += count;
+                }
+
+                // Update centroids
+                for (let c = 0; c < k; c++) {
+                    if (clusters[c].count > 0) {
+                        currentCentroids[c] = clusters[c].sum / clusters[c].count;
+                    }
+                }
+            }
+
+            // Sort to ensure layers order Depth -> Foreground
+            currentCentroids.sort((a, b) => a - b);
+
+            // Apply EMA (Exponential Moving Average) for stability
+            // Doc section 5.2
+            const alpha = CONFIG.inertia; // High inertia = slow adaptation
+            for (let c = 0; c < k; c++) {
+                centroids[c] = prevCentroids[c] * alpha + currentCentroids[c] * (1.0 - alpha);
+            }
+        }
+
+        // --- 3. RENDERING / COMPOSITION ---
+
+        // Manage DOM layers
+        let domLayers = [];
+
+        function setupLayers() {
+            // Clear existing
+            stackContainer.innerHTML = '';
+            domLayers = [];
+
+            // Re-calc stack size to match video aspect
+            const vidRatio = (video.videoWidth || 640) / (video.videoHeight || 480);
+            const containerH = stackContainer.clientHeight;
+            const containerW = stackContainer.clientWidth;
+
+            let w, h;
+            if (containerW / containerH > vidRatio) {
+                h = containerH * 0.8;
+                w = h * vidRatio;
+            } else {
+                w = containerW * 0.8;
+                h = w / vidRatio;
+            }
+
+            const stack = document.getElementById('volume-stack');
+            stack.style.width = `${w}px`;
+            stack.style.height = `${h}px`;
+
+            // Create K layers
+            for (let i = 0; i < CONFIG.k; i++) {
+                const div = document.createElement('div');
+                div.className = 'layer-plane';
+                div.style.zIndex = i;
+
+                const cvs = document.createElement('canvas');
+                cvs.className = 'layer-canvas';
+                // Render at reasonably low res for performance, scaling up via CSS
+                cvs.width = CONFIG.analysisWidth * 2;
+                cvs.height = CONFIG.analysisHeight * 2;
+
+                div.appendChild(cvs);
+                stackContainer.appendChild(div);
+
+                domLayers.push({
+                    div: div,
+                    canvas: cvs,
+                    ctx: cvs.getContext('2d', { alpha: true })
+                });
+            }
+
+            updateTransforms();
+        }
+
+        function updateTransforms() {
+            const zStep = CONFIG.isExploded ? 150 : 40; // Pixels distance between planes
+            const yTilt = CONFIG.isExploded ? 45 : 0; // Rotate stack to see gaps
+            const xTilt = CONFIG.isExploded ? -15 : 0;
+
+            const stack = document.getElementById('volume-stack');
+
+            if (CONFIG.isExploded) {
+                stack.style.transform = `rotateX(60deg) rotateZ(-20deg) scale(0.6)`;
+            } else {
+                stack.style.transform = `rotateX(0deg) rotateZ(0deg) scale(1)`;
+            }
+
+            domLayers.forEach((layer, i) => {
+                const z = i * zStep;
+                layer.div.style.transform = `translateZ(${z}px)`;
+                layer.div.style.transform = `translateZ(${z}px)`;
+                // In exploded view, dim lower layers slightly for depth cue
+                layer.div.style.opacity = CONFIG.opacity;
+            });
+        }
+
+        // Soft Clustering & Paint
+        // Implements doc section 8.4
+        function renderLayers() {
+            // We have the centroids. Now we need to generate K masks.
+            // We do this by iterating the pixelBuffer (Lightness map)
+            // and calculating fuzzy membership for each pixel.
+
+            const w = CONFIG.analysisWidth;
+            const h = CONFIG.analysisHeight;
+            const len = pixelBuffer.length;
+            const k = CONFIG.k;
+            const fuzz = CONFIG.fuzziness;
+
+            // Temp buffers for each layer's alpha map
+            // We reuse buffers if possible, but for simplicity here we'll create ImageData
+            // Note: In a true prod app, we'd use WebGL for this step. 
+            // Here, we do CPU masking on low-res, then upscale.
+
+            const layerImgData = domLayers.map(l => l.ctx.createImageData(w, h));
+
+            // Pre-calculate fuzziness power to save Math.pow calls
+            const fuzzPower = 2.0 / (fuzz - 1.0);
+
+            for (let i = 0; i < len; i++) {
+                const val = pixelBuffer[i];
+
+                // Calculate membership for each centroid
+                // Standard FCM formula: u_ij = 1 / sum((dist_ij / dist_ik)^(2/(m-1)))
+
+                let sumInvDist = 0;
+                let exactMatch = -1;
+
+                // Optimization: Pre-calc distances
+                // Since K is small (3-5), array allocation is fine or just variables
+                // Let's do a direct pass
+
+                const dists = [];
+                for (let c = 0; c < k; c++) {
+                    let d = Math.abs(val - centroids[c]);
+                    if (d < 0.001) exactMatch = c;
+                    dists[c] = d;
+                }
+
+                if (exactMatch > -1) {
+                    // Exclusive membership
+                    for (let c = 0; c < k; c++) {
+                        const alpha = (c === exactMatch) ? 255 : 0;
+                        layerImgData[c].data[i * 4 + 3] = alpha;
+                    }
+                } else {
+                    // Fuzzy membership
+                    let totalWeight = 0;
+                    const weights = [];
+
+                    for (let c = 0; c < k; c++) {
+                        // w = 1 / (dists[c] ^ power)
+                        // but actually we need to sum relative distances.
+                        // Simplified soft-assignment often used in real-time graphics:
+                        // Weight = Gaussian(dist) or Inverse Distance
+                        // Using pure FCM formula:
+                        let sumRatio = 0;
+                        for (let j = 0; j < k; j++) {
+                            sumRatio += Math.pow(dists[c] / dists[j], fuzzPower);
+                        }
+                        const u = 1.0 / sumRatio;
+                        weights[c] = u;
+                    }
+
+                    // Assign Alpha
+                    for (let c = 0; c < k; c++) {
+                        // Apply a curve to make transparency punchier
+                        let a = weights[c];
+                        // Threshold low values to save fill-rate? No, keep soft.
+                        layerImgData[c].data[i * 4 + 3] = Math.floor(a * 255);
+                    }
+                }
+            }
+
+            // Draw masks to layers
+            domLayers.forEach((layer, idx) => {
+                // 1. Put the alpha map onto a temp canvas (or the layer canvas directly)
+                // We need to paint the RGB from the original video onto this alpha.
+
+                // Create a temporary canvas for the mask at low res
+                const maskCanvas = document.createElement('canvas');
+                maskCanvas.width = w;
+                maskCanvas.height = h;
+                maskCanvas.getContext('2d').putImageData(layerImgData[idx], 0, 0);
+
+                // 2. Composition
+                // Clear layer
+                const ctx = layer.ctx;
+                const cw = layer.canvas.width;
+                const ch = layer.canvas.height;
+                ctx.clearRect(0, 0, cw, ch);
+
+                // Draw source video scaled up
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.drawImage(video, 0, 0, cw, ch);
+
+                // Mask it using the alpha map we just generated
+                // We use 'destination-in' to keep only the opaque parts of the video
+                ctx.globalCompositeOperation = 'destination-in';
+                // Draw the low-res mask scaled up (Bilinear smoothing happens here automatically by browser)
+                ctx.drawImage(maskCanvas, 0, 0, cw, ch);
+
+                // Reset
+                ctx.globalCompositeOperation = 'source-over';
+            });
+        }
+
+        // --- 4. MAIN LOOP ---
+
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        function loop() {
+            if (!isRunning) return;
+
+            // 1. Analyze
+            const histogram = analyzeFrame();
+
+            // 2. Compute Clusters
+            updateCentroids(histogram);
+
+            // 3. Render
+            renderLayers();
+
+            // Stats
+            frameCount++;
+            const now = performance.now();
+            if (now - lastTime >= 1000) {
+                fpsDisplay.innerText = `${frameCount} FPS`;
+                frameCount = 0;
+                lastTime = now;
+            }
+
+            animationFrameId = requestAnimationFrame(loop);
+        }
+
+        // --- 5. INITIALIZATION & EVENTS ---
+
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'environment', // Rear camera preferred
+                        width: { ideal: 640 }, // Keep input res manageable
+                        height: { ideal: 480 }
+                    }
+                });
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    video.play();
+                    initAnalysisBuffers();
+                    setupLayers();
+                    isRunning = true;
+                    document.getElementById('start-overlay').classList.add('hidden');
+                    loop();
+                };
+            } catch (err) {
+                alert("Camera access denied or unavailable. " + err.message);
+            }
+        }
+
+        // UI Bindings
+        document.getElementById('btn-start').addEventListener('click', startCamera);
+
+        // Algorithm Toggles
+        const btnOklab = document.getElementById('mode-oklab');
+        const btnHsl = document.getElementById('mode-hsl');
+
+        btnOklab.addEventListener('click', () => {
+            CONFIG.useOklab = true;
+            btnOklab.classList.replace('text-gray-400', 'text-white');
+            btnOklab.classList.replace('bg-transparent', 'bg-cyan-700'); // Note: simplifed class logic
+            btnOklab.className = "flex-1 py-1 rounded bg-cyan-700 text-white transition-colors";
+            btnHsl.className = "flex-1 py-1 rounded text-gray-400 hover:text-white transition-colors";
+        });
+
+        btnHsl.addEventListener('click', () => {
+            CONFIG.useOklab = false;
+            btnHsl.className = "flex-1 py-1 rounded bg-cyan-700 text-white transition-colors";
+            btnOklab.className = "flex-1 py-1 rounded text-gray-400 hover:text-white transition-colors";
+        });
+
+        // View Toggles
+        const btnStack = document.getElementById('view-stack');
+        const btnExplode = document.getElementById('view-explode');
+
+        function setView(exploded) {
+            CONFIG.isExploded = exploded;
+            updateTransforms();
+            if (exploded) {
+                btnExplode.className = "flex-1 py-1 rounded bg-indigo-600 text-white transition-colors";
+                btnStack.className = "flex-1 py-1 rounded text-gray-400 hover:text-white transition-colors";
+            } else {
+                btnStack.className = "flex-1 py-1 rounded bg-indigo-600 text-white transition-colors";
+                btnExplode.className = "flex-1 py-1 rounded text-gray-400 hover:text-white transition-colors";
+            }
+        }
+
+        btnStack.addEventListener('click', () => setView(false));
+        btnExplode.addEventListener('click', () => setView(true));
+
+        // Sliders
+        const sLayers = document.getElementById('param-layers');
+        sLayers.addEventListener('input', (e) => {
+            document.getElementById('val-layers').innerText = e.target.value;
+            // Debounce layer reconstruction
+        });
+        sLayers.addEventListener('change', (e) => {
+            CONFIG.k = parseInt(e.target.value);
+            // Reset centroids to force re-calc
+            centroids = [];
+            setupLayers();
+        });
+
+        const sInertia = document.getElementById('param-inertia');
+        sInertia.addEventListener('input', (e) => {
+            CONFIG.inertia = parseFloat(e.target.value);
+            document.getElementById('val-inertia').innerText = CONFIG.inertia;
+        });
+
+        const sSoftness = document.getElementById('param-softness');
+        sSoftness.addEventListener('input', (e) => {
+            CONFIG.fuzziness = parseFloat(e.target.value);
+            document.getElementById('val-softness').innerText = CONFIG.fuzziness;
+        });
+
+        const sOpacity = document.getElementById('param-opacity');
+        sOpacity.addEventListener('input', (e) => {
+            CONFIG.opacity = parseFloat(e.target.value);
+            document.getElementById('val-opacity').innerText = CONFIG.opacity;
+            updateTransforms();
+        });
+
+        // Handle Resize
+        window.addEventListener('resize', () => {
+            if (isRunning) setupLayers();
+        });
+
+    </script>
+</body>
+
+</html>

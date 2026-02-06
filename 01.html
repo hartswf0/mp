@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MULTIPLANE V.50 — STATIC-AXIS RECONSTRUCTOR</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg: #050505;
+            --accent: #00f0ff;
+            --accent-dim: #004a4f;
+            --ui-border: #1a1a1a;
+            --panel: rgba(10, 10, 10, 0.9);
+            --font-main: 'JetBrains Mono', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg);
+            color: var(--accent);
+            font-family: var(--font-main);
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* --- HARDWARE DOCK (LEFT) --- */
+        #dock {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 64px;
+            height: 100%;
+            background: var(--panel);
+            border-right: 1px solid var(--ui-border);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px 0;
+            gap: 20px;
+        }
+
+        .dock-btn {
+            width: 44px;
+            height: 44px;
+            border: 1px solid var(--accent-dim);
+            background: transparent;
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 10px;
+            transition: all 0.1s;
+            text-align: center;
+            line-height: 1;
+        }
+
+        .dock-btn:active,
+        .dock-btn.active {
+            background: var(--accent);
+            color: var(--bg);
+            box-shadow: 0 0 10px var(--accent);
+        }
+
+        /* --- UTILITY TRAY (BOTTOM) --- */
+        #tray {
+            position: absolute;
+            bottom: 0;
+            left: 64px;
+            right: 0;
+            background: var(--panel);
+            border-top: 1px solid var(--ui-border);
+            z-index: 90;
+            transform: translateY(calc(100% - 32px));
+            transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+            padding: 0 20px 20px 20px;
+        }
+
+        #tray.open {
+            transform: translateY(0);
+        }
+
+        #tray-handle {
+            height: 32px;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: var(--accent-dim);
+        }
+
+        .controls-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 15px;
+            padding-top: 10px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .control-label {
+            font-size: 9px;
+            text-transform: uppercase;
+            opacity: 0.7;
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 2px;
+            background: var(--accent-dim);
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            background: var(--accent);
+            margin-top: -6px;
+            border-radius: 0;
+        }
+
+        /* --- HUD --- */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 84px;
+            right: 20px;
+            pointer-events: none;
+            z-index: 80;
+        }
+
+        #hud-header {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--accent-dim);
+            padding-bottom: 5px;
+            font-size: 10px;
+        }
+
+        #z-index-tag {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: var(--accent);
+            color: var(--bg);
+            padding: 5px 10px;
+            font-weight: bold;
+            font-size: 24px;
+            pointer-events: none;
+        }
+
+        #status-bar {
+            position: absolute;
+            bottom: 40px;
+            left: 84px;
+            font-size: 9px;
+            opacity: 0.6;
+        }
+
+        /* --- HIDDEN BUFFERS --- */
+        #hidden-canvases {
+            display: none;
+        }
+
+        #file-input {
+            display: none;
+        }
+
+        .preset-btn {
+            background: transparent;
+            border: 1px solid var(--accent-dim);
+            color: var(--accent);
+            font-size: 8px;
+            padding: 4px;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="container"></div>
+
+    <div id="dock">
+        <button class="dock-btn" id="btn-cam" title="TOGGLE CAMERA">CAM</button>
+        <button class="dock-btn" id="btn-upload" title="UPLOAD BUFFER">UPLD</button>
+        <button class="dock-btn" id="btn-view" title="SWITCH VIEW">TACT</button>
+        <button class="dock-btn" id="btn-mode" title="CYLE MODE">LIGHT</button>
+        <button class="dock-btn" id="btn-snap" title="SNAPSHOT">SNAP</button>
+        <div style="flex-grow: 1;"></div>
+        <button class="dock-btn" id="btn-tray">MENU</button>
+    </div>
+
+    <div id="hud">
+        <div id="hud-header">
+            <div id="sys-name">V.50 // STATIC-AXIS RECONSTRUCTOR</div>
+            <div id="sys-status">STATUS: IDLE_VOL</div>
+        </div>
+    </div>
+
+    <div id="z-index-tag">Z_00</div>
+
+    <div id="status-bar">
+        RES: 32x32x24 // SMPL: SPECTRAL_SLICE // DYN: ACTIVE
+    </div>
+
+    <div id="tray">
+        <div id="tray-handle">\\\\ MONITOR_CONTROL ////</div>
+        <div class="controls-grid">
+            <div class="control-group">
+                <div class="control-label">VOLUME_SPREAD (SIGMA)</div>
+                <input type="range" id="slider-spread" min="0.01" max="0.5" step="0.01" value="0.08">
+            </div>
+            <div class="control-group">
+                <div class="control-label">SIGNAL_GAIN</div>
+                <input type="range" id="slider-gain" min="0.1" max="5.0" step="0.1" value="1.5">
+            </div>
+            <div class="control-group">
+                <div class="control-label">GAMMA_BURN</div>
+                <input type="range" id="slider-gamma" min="0.5" max="4.0" step="0.1" value="1.0">
+            </div>
+            <div class="control-group">
+                <div class="control-label">SPLAT_SCALE</div>
+                <input type="range" id="slider-scale" min="0.1" max="2.0" step="0.1" value="0.8">
+            </div>
+            <div class="control-group">
+                <div class="control-label">TOTAL_OPACITY</div>
+                <input type="range" id="slider-opacity" min="0.0" max="1.0" step="0.05" value="1.0">
+            </div>
+        </div>
+        <div class="controls-grid" style="margin-top: 15px;">
+            <button class="preset-btn" data-mode="LIGHT">LIGHTNESS</button>
+            <button class="preset-btn" data-mode="MASS">MASS_FIELD</button>
+            <button class="preset-btn" data-mode="CONT">CONTOUR</button>
+            <button class="preset-btn" data-mode="TEXT">TEXTURE</button>
+        </div>
+    </div>
+
+    <div id="hidden-canvases">
+        <canvas id="master-canvas" width="512" height="512"></canvas>
+        <canvas id="field-canvas" width="512" height="512"></canvas>
+        <video id="video-feed" playsinline muted></video>
+    </div>
+
+    <input type="file" id="file-input" accept="image/*">
+
+    <script>
+        /**
+         * MULTIPLANE V.50 ENGINE
+         * CORE CONSTANTS
+         */
+        const LAYER_COUNT = 24;
+        const GRID_RES = 32;
+        const DAMPING = 0.85;
+        const SPRING = 0.12;
+        const Z_STEP = 0.15;
+
+        // State
+        let state = {
+            viewMode: 'TACTICAL', // TACTICAL or OPTICAL
+            analysisMode: 'LIGHTNESS', // LIGHTNESS, MASS, CONTOUR, TEXTURE
+            spread: 0.08,
+            gain: 1.5,
+            gamma: 1.0,
+            splatScale: 0.8,
+            currentZ: 0,
+            targetZ: 0,
+            velocityZ: 0,
+            isDragging: false,
+            lastY: 0,
+            hasInput: false,
+            hasInput: false,
+            isCamActive: false,
+            globalAlpha: 1.0
+        };
+
+        /**
+         * AUDIO ENGINE
+         */
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (this.ctx) return;
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            },
+            tick() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(880, this.ctx.currentTime);
+                gain.gain.setValueAtTime(0.05, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + 0.02);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.02);
+            },
+            thud() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(40, this.ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.1, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 0.1);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.1);
+            }
+        };
+
+        /**
+         * THREE.JS SCENE SETUP
+         */
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x050505);
+        document.getElementById('container').appendChild(renderer.domElement);
+
+        const volumeGroup = new THREE.Group();
+        scene.add(volumeGroup);
+
+        // Splat Texture Generation
+        const createSplatTexture = () => {
+            const size = 64;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+            grad.addColorStop(0, 'rgba(255,255,255,1)');
+            grad.addColorStop(0.4, 'rgba(255,255,255,0.4)');
+            grad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, size, size);
+            const tex = new THREE.CanvasTexture(canvas);
+            return tex;
+        };
+
+        const splatTex = createSplatTexture();
+
+        // Create the 24 strata
+        const layers = [];
+        const createLayers = () => {
+            for (let i = 0; i < LAYER_COUNT; i++) {
+                const geometry = new THREE.BufferGeometry();
+                const positions = new Float32Array(GRID_RES * GRID_RES * 3);
+                const colors = new Float32Array(GRID_RES * GRID_RES * 3);
+                const opacities = new Float32Array(GRID_RES * GRID_RES);
+
+                for (let y = 0; y < GRID_RES; y++) {
+                    for (let x = 0; x < GRID_RES; x++) {
+                        const idx = y * GRID_RES + x;
+                        positions[idx * 3] = (x / (GRID_RES - 1) - 0.5) * 5;
+                        positions[idx * 3 + 1] = (y / (GRID_RES - 1) - 0.5) * 5;
+                        positions[idx * 3 + 2] = 0;
+                        opacities[idx] = 0;
+                    }
+                }
+
+                geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                geometry.setAttribute('opacity', new THREE.BufferAttribute(opacities, 1));
+
+                // Correct Shader Material
+                const shaderMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        uPointSize: { value: 0.15 },
+                        uTexture: { value: splatTex },
+                        uGlobalAlpha: { value: 1.0 }
+                    },
+                    vertexShader: `
+                        // Declare missing uniforms and attributes
+                        uniform float uPointSize;
+                        attribute float opacity;
+                        attribute vec3 color; 
+
+                        varying float vOpacity;
+                        varying vec3 vColor;
+                        
+                        void main() {
+                            vOpacity = opacity;
+                            vColor = color;
+                            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                            gl_PointSize = uPointSize * (300.0 / -mvPosition.z);
+                            gl_Position = projectionMatrix * mvPosition;
+                        }
+                    `,
+                    fragmentShader: `
+                        uniform sampler2D uTexture;
+                        uniform float uGlobalAlpha;
+                        varying float vOpacity;
+                        varying vec3 vColor;
+                        void main() {
+                            vec4 tex = texture2D(uTexture, gl_PointCoord);
+                            gl_FragColor = vec4(vColor, tex.a * vOpacity * uGlobalAlpha);
+                        }
+                    `,
+                    transparent: true,
+                    depthWrite: false,
+                    blending: THREE.AdditiveBlending
+                });
+
+                const points = new THREE.Points(geometry, shaderMaterial);
+                points.position.z = -i * Z_STEP;
+                volumeGroup.add(points);
+                layers.push(points);
+            }
+        };
+
+        createLayers();
+
+        /**
+         * IMAGE PROCESSING ENGINE
+         */
+        const masterCanvas = document.getElementById('master-canvas');
+        const masterCtx = masterCanvas.getContext('2d');
+        const fieldCanvas = document.getElementById('field-canvas');
+        const fieldCtx = fieldCanvas.getContext('2d');
+
+        const processBuffer = () => {
+            if (!state.hasInput) {
+                // Procedural Gradient Idle
+                masterCtx.fillStyle = '#050505';
+                masterCtx.fillRect(0, 0, 512, 512);
+                const grad = masterCtx.createLinearGradient(0, 0, 512, 512);
+                grad.addColorStop(0, '#004a4f');
+                grad.addColorStop(0.5, '#00f0ff');
+                grad.addColorStop(1, '#004a4f');
+                masterCtx.fillStyle = grad;
+                masterCtx.beginPath();
+                masterCtx.arc(256 + Math.sin(Date.now() * 0.001) * 100, 256, 120, 0, Math.PI * 2);
+                masterCtx.fill();
+            }
+
+            const imgData = masterCtx.getImageData(0, 0, 512, 512);
+            const data = imgData.data;
+
+            // Simplified Slicing Engine
+            for (let l = 0; l < LAYER_COUNT; l++) {
+                const layer = layers[l];
+                const opacities = layer.geometry.attributes.opacity.array;
+                const colors = layer.geometry.attributes.color.array;
+
+                const targetVal = l / (LAYER_COUNT - 1);
+
+                for (let y = 0; y < GRID_RES; y++) {
+                    for (let x = 0; x < GRID_RES; x++) {
+                        const pxIdx = Math.floor(y * (512 / GRID_RES)) * 512 + Math.floor(x * (512 / GRID_RES));
+                        const r = data[pxIdx * 4] / 255;
+                        const g = data[pxIdx * 4 + 1] / 255;
+                        const b = data[pxIdx * 4 + 2] / 255;
+
+                        let signal = (r + g + b) / 3; // Default lightness
+
+                        // Apply research mode logic (simplified for JS thread)
+                        if (state.analysisMode === 'CONT') {
+                            // High contrast edges
+                            signal = Math.abs(r - g) > 0.1 ? signal : 0;
+                        }
+
+                        // Gaussian Weight
+                        const diff = signal - targetVal;
+                        let weight = Math.exp(-(diff * diff) / (2 * state.spread * state.spread));
+
+                        // Gamma / Gain
+                        weight = Math.pow(weight, state.gamma) * state.gain;
+
+                        const sIdx = y * GRID_RES + x;
+                        opacities[sIdx] = weight;
+                        colors[sIdx * 3] = r;
+                        colors[sIdx * 3 + 1] = g;
+                        colors[sIdx * 3 + 2] = b;
+                    }
+                }
+                layer.geometry.attributes.opacity.needsUpdate = true;
+                layer.geometry.attributes.color.needsUpdate = true;
+            }
+        };
+
+        /**
+         * UI INTERACTIONS
+         */
+        const tray = document.getElementById('tray');
+        document.getElementById('btn-tray').onclick = () => {
+            tray.classList.toggle('open');
+            AudioEngine.init();
+            AudioEngine.tick();
+        };
+
+        const updateCamera = () => {
+            if (state.viewMode === 'TACTICAL') {
+                camera.position.set(4, 3, 5);
+                camera.lookAt(0, 0, -1.5);
+            } else {
+                camera.position.set(0, 0, 5);
+                camera.lookAt(0, 0, -1.5);
+            }
+        };
+
+        document.getElementById('btn-view').onclick = (e) => {
+            state.viewMode = state.viewMode === 'TACTICAL' ? 'OPTICAL' : 'TACTICAL';
+            e.target.innerText = state.viewMode.substring(0, 4);
+            updateCamera();
+            AudioEngine.tick();
+        };
+
+        document.getElementById('btn-mode').onclick = (e) => {
+            const modes = ['LIGHT', 'MASS', 'CONT', 'TEXT'];
+            let idx = modes.indexOf(state.analysisMode.substring(0, 4));
+            idx = (idx + 1) % modes.length;
+            state.analysisMode = modes[idx];
+            e.target.innerText = state.analysisMode;
+            AudioEngine.tick();
+        };
+
+        document.getElementById('slider-spread').oninput = (e) => state.spread = parseFloat(e.target.value);
+        document.getElementById('slider-gain').oninput = (e) => state.gain = parseFloat(e.target.value);
+        document.getElementById('slider-gamma').oninput = (e) => state.gamma = parseFloat(e.target.value);
+        document.getElementById('slider-scale').oninput = (e) => {
+            state.splatScale = parseFloat(e.target.value);
+            layers.forEach(l => l.material.uniforms.uPointSize.value = 0.15 * state.splatScale);
+        };
+        document.getElementById('slider-opacity').oninput = (e) => {
+            state.globalAlpha = parseFloat(e.target.value);
+            layers.forEach(l => l.material.uniforms.uGlobalAlpha.value = state.globalAlpha);
+        };
+
+        // Input Handling
+        const video = document.getElementById('video-feed');
+        document.getElementById('btn-cam').onclick = async () => {
+            AudioEngine.init();
+            try {
+                if (!state.isCamActive) {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                    video.srcObject = stream;
+                    video.play();
+                    state.isCamActive = true;
+                    state.hasInput = true;
+                    document.getElementById('sys-status').innerText = "STATUS: CAM_ACTIVE";
+                    document.getElementById('btn-cam').classList.add('active');
+                } else {
+                    if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+                    state.isCamActive = false;
+                    state.hasInput = false;
+                    document.getElementById('sys-status').innerText = "STATUS: IDLE_VOL";
+                    document.getElementById('btn-cam').classList.remove('active');
+                }
+            } catch (e) {
+                document.getElementById('sys-status').innerText = "STATUS: CAM_DENIED";
+            }
+        };
+
+        document.getElementById('btn-upload').onclick = () => document.getElementById('file-input').click();
+        document.getElementById('file-input').onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (re) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        masterCtx.drawImage(img, 0, 0, 512, 512);
+                        state.hasInput = true;
+                        state.isCamActive = false;
+                        document.getElementById('sys-status').innerText = "STATUS: BUFFER_LOADED";
+                    };
+                    img.src = re.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        document.getElementById('btn-snap').onclick = () => {
+            const link = document.createElement('a');
+            link.download = `V50_SNAPSHOT_${Date.now()}.png`;
+            link.href = renderer.domElement.toDataURL();
+            link.click();
+            AudioEngine.thud();
+        };
+
+        /**
+         * KINETIC SCROLL SYSTEM
+         */
+        window.addEventListener('touchstart', (e) => {
+            state.isDragging = true;
+            state.lastY = e.touches[0].clientY;
+            AudioEngine.init();
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!state.isDragging) return;
+            const delta = e.touches[0].clientY - state.lastY;
+            state.targetZ += delta * 0.05;
+            state.lastY = e.touches[0].clientY;
+        });
+
+        window.addEventListener('touchend', () => {
+            state.isDragging = false;
+        });
+
+        const updatePhysics = () => {
+            // Apply Damping
+            state.velocityZ *= DAMPING;
+
+            // Bounds and Spring
+            const maxZ = 0;
+            const minZ = -(LAYER_COUNT - 1);
+
+            if (state.targetZ > maxZ) {
+                state.velocityZ -= (state.targetZ - maxZ) * SPRING;
+                if (!state.isDragging && state.targetZ < maxZ + 0.1) AudioEngine.thud();
+            } else if (state.targetZ < minZ) {
+                state.velocityZ -= (state.targetZ - minZ) * SPRING;
+                if (!state.isDragging && state.targetZ > minZ - 0.1) AudioEngine.thud();
+            }
+
+            // Update Target
+            state.targetZ += state.velocityZ;
+
+            // Interpolate Current to Target
+            const oldZInt = Math.round(Math.abs(state.currentZ));
+            state.currentZ += (state.targetZ - state.currentZ) * 0.2;
+            const newZInt = Math.round(Math.abs(state.currentZ));
+
+            if (oldZInt !== newZInt && newZInt < LAYER_COUNT) {
+                document.getElementById('z-index-tag').innerText = `Z_${newZInt.toString().padStart(2, '0')}`;
+                AudioEngine.tick();
+            }
+
+            volumeGroup.position.z = -state.currentZ * Z_STEP;
+        };
+
+        /**
+         * MAIN LOOP
+         */
+        const animate = () => {
+            requestAnimationFrame(animate);
+
+            if (state.isCamActive && video.readyState === video.HAVE_ENOUGH_DATA) {
+                masterCtx.drawImage(video, 0, 0, 512, 512);
+            }
+
+            processBuffer();
+            updatePhysics();
+            renderer.render(scene, camera);
+        };
+
+        window.onload = () => {
+            updateCamera();
+            animate();
+        };
+
+        window.onresize = () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        };
+
+    </script>
+</body>
+
+</html>

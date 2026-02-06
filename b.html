@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SPP | Perceptual Physics Engine</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=Inter:wght@300;400;600&display=swap');
+
+        :root {
+            --bg: #050507;
+            --panel: rgba(20, 20, 25, 0.8);
+            --accent: #6366f1;
+            --mass: #3b82f6;
+            --contour: #ef4444;
+            --texture: #10b981;
+            --chroma: #f59e0b;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: #d1d5db;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Multiplane Stage */
+        #stage-viewport {
+            perspective: 1200px;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #0f172a 0%, #050507 100%);
+        }
+
+        .stratum {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform-style: preserve-3d;
+            mix-blend-mode: screen;
+            transition: transform 0.05s linear;
+            image-rendering: pixelated;
+        }
+
+        /* Glass UI */
+        .glass {
+            background: var(--panel);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* Custom Sliders */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            height: 20px;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 2px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 1px;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 12px;
+            width: 12px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            margin-top: -5px;
+            box-shadow: 0 0 10px rgba(99, 102, 241, 0.5);
+        }
+
+        .field-label {
+            writing-mode: vertical-lr;
+            text-orientation: mixed;
+        }
+
+        .tendency-indicator {
+            width: 4px;
+            height: 100%;
+            border-radius: 2px;
+        }
+
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+        }
+    </style>
+</head>
+
+<body class="flex flex-col">
+
+    <!-- Header -->
+    <header class="h-16 flex items-center justify-between px-6 border-b border-white/5 shrink-0 z-50 glass">
+        <div class="flex items-center gap-4">
+            <h1 class="text-sm font-semibold tracking-[0.2em] uppercase text-white">Stratified Perceptual Press</h1>
+            <div class="h-4 w-[1px] bg-white/10"></div>
+            <span class="text-[10px] mono text-slate-500 uppercase tracking-widest">System Architecture: Active</span>
+        </div>
+        <div class="flex gap-4">
+            <button id="btn-webcam"
+                class="text-[10px] mono px-3 py-1.5 border border-white/10 hover:bg-white/5 transition-all">ENABLE_LENS</button>
+            <label
+                class="text-[10px] mono px-3 py-1.5 border border-white/10 hover:bg-white/5 transition-all cursor-pointer">
+                IMPORT_SIGNAL
+                <input type="file" id="img-input" accept="image/*" class="hidden">
+            </label>
+        </div>
+    </header>
+
+    <div class="flex-1 flex overflow-hidden">
+
+        <!-- Field Sidebar (Left) -->
+        <aside class="w-20 glass flex flex-col items-center py-6 gap-8 border-r border-white/5 shrink-0">
+            <div class="flex flex-col items-center gap-2 group cursor-help">
+                <canvas id="mini-mass" class="w-12 h-12 rounded bg-black border border-white/10"></canvas>
+                <span class="text-[8px] mono text-blue-400 field-label">MASS</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 group cursor-help">
+                <canvas id="mini-contour" class="w-12 h-12 rounded bg-black border border-white/10"></canvas>
+                <span class="text-[8px] mono text-red-400 field-label">CONTOUR</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 group cursor-help">
+                <canvas id="mini-texture" class="w-12 h-12 rounded bg-black border border-white/10"></canvas>
+                <span class="text-[8px] mono text-emerald-400 field-label">TEXTURE</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 group cursor-help">
+                <canvas id="mini-chroma" class="w-12 h-12 rounded bg-black border border-white/10"></canvas>
+                <span class="text-[8px] mono text-amber-400 field-label">CHROMA</span>
+            </div>
+        </aside>
+
+        <!-- Viewport (Center) -->
+        <main id="stage-viewport" class="flex-1 relative flex items-center justify-center">
+            <div id="strata-container" class="relative w-full h-full transform-gpu">
+                <!-- Strata injected by JS -->
+            </div>
+
+            <!-- Onboarding Overlay -->
+            <div id="onboarding" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div class="text-center space-y-4 opacity-30">
+                    <p class="text-[10px] mono tracking-[0.5em] uppercase">No Phenomenon Field Detected</p>
+                    <p class="text-xs italic text-slate-400">Please provide a visual signal to initiate the press.</p>
+                </div>
+            </div>
+
+            <!-- Viewport HUD -->
+            <div class="absolute bottom-6 left-6 space-y-1 pointer-events-none">
+                <div class="flex items-center gap-2">
+                    <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                    <span class="text-[10px] mono text-emerald-500 uppercase">Live Output</span>
+                </div>
+                <p id="stats-resolution" class="text-[10px] mono text-slate-500">RES: 0x0</p>
+            </div>
+        </main>
+
+        <!-- Controls (Right) -->
+        <aside class="w-80 glass border-l border-white/5 p-6 flex flex-col gap-6 overflow-y-auto shrink-0">
+
+            <section class="space-y-4">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-[10px] mono text-white/50 uppercase tracking-widest">Global Physics</h3>
+                    <div class="h-[1px] flex-1 mx-3 bg-white/10"></div>
+                </div>
+                <div class="space-y-4">
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[10px] mono uppercase">
+                            <span>Drift Velocity</span>
+                            <span id="val-drift">0.02</span>
+                        </div>
+                        <input type="range" id="param-drift" min="0" max="0.1" step="0.001" value="0.02" class="w-full">
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[10px] mono uppercase">
+                            <span>Volume Spread</span>
+                            <span id="val-spread">40px</span>
+                        </div>
+                        <input type="range" id="param-spread" min="0" max="200" step="1" value="40" class="w-full">
+                    </div>
+                </div>
+            </section>
+
+            <section class="space-y-4">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-[10px] mono text-white/50 uppercase tracking-widest">Membrane Stack</h3>
+                    <div class="h-[1px] flex-1 mx-3 bg-white/10"></div>
+                </div>
+                <div id="membrane-stack-ui" class="space-y-6">
+                    <!-- Membrane instances injected by JS -->
+                </div>
+            </section>
+        </aside>
+    </div>
+
+    <!-- Processing Pipeline (Hidden) -->
+    <canvas id="proc-canvas" class="hidden"></canvas>
+
+    <script>
+        /**
+         * STRATIFIED PERCEPTUAL PRESS
+         * Core Application Logic
+         */
+
+        const STRATA_COUNT = 7;
+        const PROC_RES = 320; // Internal processing resolution
+
+        // Membrane Defaults as defined in the Framework
+        let strataConfigs = [
+            { id: 0, label: 'STRATUM_01_FAR', a: 0.9, b: 0.1, g: 0.0, d: 0.2, tint: '#1e3a8a', phase: 0 },
+            { id: 1, label: 'STRATUM_02_FAR', a: 0.8, b: 0.2, g: 0.0, d: 0.3, tint: '#1e40af', phase: 1.2 },
+            { id: 2, label: 'STRATUM_03_MID', a: 0.5, b: 0.7, g: 0.1, d: 0.4, tint: '#312e81', phase: 2.4 },
+            { id: 3, label: 'STRATUM_04_MID', a: 0.3, b: 0.9, g: 0.2, d: 0.5, tint: '#3730a3', phase: 3.6 },
+            { id: 4, label: 'STRATUM_05_MID', a: 0.1, b: 0.8, g: 0.4, d: 0.6, tint: '#ffffff', phase: 4.8 },
+            { id: 5, label: 'STRATUM_06_NR', a: 0.0, b: 0.7, g: 0.8, d: 0.8, tint: '#ffffff', phase: 6.0 },
+            { id: 6, label: 'STRATUM_07_NR', a: 0.0, b: 0.5, g: 1.0, d: 1.0, tint: '#ffffff', phase: 7.2 }
+        ];
+
+        const state = {
+            active: false,
+            streaming: false,
+            driftVelocity: 0.02,
+            volumeSpread: 40,
+            width: 0,
+            height: 0,
+            fields: { mass: null, contour: null, texture: null, chroma: null },
+            video: null,
+            source: null
+        };
+
+        const dom = {
+            viewport: document.getElementById('strata-container'),
+            proc: document.getElementById('proc-canvas'),
+            onboarding: document.getElementById('onboarding'),
+            resText: document.getElementById('stats-resolution'),
+            stackUI: document.getElementById('membrane-stack-ui')
+        };
+        const pCtx = dom.proc.getContext('2d', { willReadFrequently: true });
+
+        /**
+         * INITIALIZATION
+         */
+        function init() {
+            renderMembraneUI();
+            setupListeners();
+            requestAnimationFrame(engineLoop);
+        }
+
+        function renderMembraneUI() {
+            dom.stackUI.innerHTML = '';
+            strataConfigs.forEach((conf, i) => {
+                const group = document.createElement('div');
+                group.className = 'space-y-3 p-3 bg-white/5 border border-white/5 rounded-lg';
+                group.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <span class="text-[9px] mono text-slate-400 uppercase tracking-tighter">${conf.label}</span>
+                        <input type="color" value="${conf.tint}" class="w-4 h-4 rounded-full border-0 p-0 bg-transparent cursor-pointer" data-id="${i}" data-key="tint">
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-2">
+                        <div class="space-y-1">
+                            <span class="text-[8px] mono text-blue-400">α MASS</span>
+                            <input type="range" min="0" max="1" step="0.05" value="${conf.a}" data-id="${i}" data-key="a" class="w-full">
+                        </div>
+                        <div class="space-y-1">
+                            <span class="text-[8px] mono text-red-400">β CONTOUR</span>
+                            <input type="range" min="0" max="1" step="0.05" value="${conf.b}" data-id="${i}" data-key="b" class="w-full">
+                        </div>
+                        <div class="space-y-1">
+                            <span class="text-[8px] mono text-emerald-400">γ TEXTURE</span>
+                            <input type="range" min="0" max="1" step="0.05" value="${conf.g}" data-id="${i}" data-key="g" class="w-full">
+                        </div>
+                        <div class="space-y-1">
+                            <span class="text-[8px] mono text-amber-400">δ CHROMA</span>
+                            <input type="range" min="0" max="1" step="0.05" value="${conf.d}" data-id="${i}" data-key="d" class="w-full">
+                        </div>
+                    </div>
+                `;
+                dom.stackUI.appendChild(group);
+            });
+        }
+
+        function setupListeners() {
+            document.getElementById('img-input').addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const img = new Image();
+                img.onload = () => {
+                    state.source = img;
+                    state.streaming = false;
+                    prepareStage();
+                };
+                img.src = URL.createObjectURL(file);
+            });
+
+            document.getElementById('btn-webcam').addEventListener('click', async () => {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    const video = document.createElement('video');
+                    video.srcObject = stream;
+                    video.play();
+                    state.video = video;
+                    state.source = video;
+                    state.streaming = true;
+                    video.onloadedmetadata = prepareStage;
+                } catch (err) {
+                    console.error("Camera access denied.");
+                }
+            });
+
+            document.getElementById('param-drift').oninput = (e) => {
+                state.driftVelocity = parseFloat(e.target.value);
+                document.getElementById('val-drift').textContent = e.target.value;
+            };
+
+            document.getElementById('param-spread').oninput = (e) => {
+                state.volumeSpread = parseInt(e.target.value);
+                document.getElementById('val-spread').textContent = e.target.value + 'px';
+            };
+
+            dom.stackUI.addEventListener('input', (e) => {
+                const id = parseInt(e.target.dataset.id);
+                const key = e.target.dataset.key;
+                const val = key === 'tint' ? e.target.value : parseFloat(e.target.value);
+                strataConfigs[id][key] = val;
+            });
+        }
+
+        /**
+         * PROCESSING ENGINE
+         */
+        function prepareStage() {
+            dom.onboarding.classList.add('hidden');
+            state.active = true;
+
+            const aspect = (state.source.videoWidth || state.source.width) / (state.source.videoHeight || state.source.height);
+            state.width = PROC_RES;
+            state.height = Math.floor(PROC_RES / aspect);
+
+            dom.proc.width = state.width;
+            dom.proc.height = state.height;
+            dom.resText.textContent = `RES: ${state.width}x${state.height}`;
+
+            // Initialize Stratum Canvases
+            dom.viewport.innerHTML = '';
+            for (let i = 0; i < STRATA_COUNT; i++) {
+                const c = document.createElement('canvas');
+                c.width = state.width;
+                c.height = state.height;
+                c.className = 'stratum';
+                c.id = `stratum-${i}`;
+                c.style.width = '70vw';
+                c.style.height = 'auto';
+                c.style.marginLeft = '-35vw';
+                c.style.marginTop = `-${(70 / aspect) / 2}vw`;
+                dom.viewport.appendChild(c);
+            }
+        }
+
+        function engineLoop() {
+            if (state.active && state.source) {
+                pCtx.drawImage(state.source, 0, 0, state.width, state.height);
+                const frame = pCtx.getImageData(0, 0, state.width, state.height);
+
+                extractTendencies(frame);
+                renderStrata(frame);
+            }
+            requestAnimationFrame(engineLoop);
+        }
+
+        /**
+         * TENDENCY EXTRACTION (The Press)
+         */
+        function extractTendencies(frame) {
+            const data = frame.data;
+            const w = state.width;
+            const h = state.height;
+            const size = w * h;
+
+            const mass = new Uint8ClampedArray(size);
+            const contour = new Uint8ClampedArray(size);
+            const texture = new Uint8ClampedArray(size);
+            const chroma = new Uint8ClampedArray(size);
+
+            // 1. Mass (Gaussian Approximation via Box Blur)
+            const blurred = fastBlur(data, w, h, 8);
+
+            // 2. Texture (Small residue)
+            const detailBlur = fastBlur(data, w, h, 2);
+
+            for (let i = 0; i < size; i++) {
+                const idx = i * 4;
+                const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+
+                // Mass (Low frequency luminance)
+                mass[i] = (blurred[idx] * 0.3 + blurred[idx + 1] * 0.59 + blurred[idx + 2] * 0.11);
+
+                // Chroma (Perceptual Purity Proxy)
+                const max = Math.max(r, g, b);
+                const min = Math.min(r, g, b);
+                chroma[i] = (max - min);
+
+                // Texture (High pass residue)
+                texture[i] = Math.min(255, Math.abs(r - detailBlur[idx]) * 3);
+            }
+
+            // 3. Contour (Sobel Magnitude)
+            const grayscale = new Uint8ClampedArray(size);
+            for (let i = 0; i < size; i++) grayscale[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const idx = y * w + x;
+                    const gx = -grayscale[idx - w - 1] + grayscale[idx - w + 1] - 2 * grayscale[idx - 1] + 2 * grayscale[idx + 1] - grayscale[idx + w - 1] + grayscale[idx + w + 1];
+                    const gy = -grayscale[idx - w - 1] - 2 * grayscale[idx - w] - grayscale[idx - w + 1] + grayscale[idx + w - 1] + 2 * grayscale[idx + w] + grayscale[idx + w + 1];
+                    contour[idx] = Math.min(255, Math.sqrt(gx * gx + gy * gy));
+                }
+            }
+
+            state.fields = { mass, contour, texture, chroma };
+
+            // Update Mini Displays
+            drawMini('mini-mass', mass, w, h);
+            drawMini('mini-contour', contour, w, h);
+            drawMini('mini-texture', texture, w, h);
+            drawMini('mini-chroma', chroma, w, h);
+        }
+
+        /**
+         * MEMBRANE RENDERING (Admission)
+         */
+        function renderStrata(frame) {
+            const w = state.width;
+            const h = state.height;
+
+            for (let i = 0; i < STRATA_COUNT; i++) {
+                const canvas = document.getElementById(`stratum-${i}`);
+                const ctx = canvas.getContext('2d');
+                const conf = strataConfigs[i];
+
+                const stratumFrame = ctx.createImageData(w, h);
+                const out = stratumFrame.data;
+                const tint = hexToRgb(conf.tint);
+
+                for (let j = 0; j < w * h; j++) {
+                    const idx = j * 4;
+
+                    // The Membrane Equation: Ω = αM + βC + γT + δX
+                    let omega = (
+                        conf.a * (state.fields.mass[j] / 255) +
+                        conf.b * (state.fields.contour[j] / 255) +
+                        conf.g * (state.fields.texture[j] / 255) +
+                        conf.d * (state.fields.chroma[j] / 255)
+                    );
+
+                    omega = Math.max(0, Math.min(1, omega));
+
+                    // Color as Dye
+                    out[idx] = lerp(frame.data[idx], tint.r, 0.4);
+                    out[idx + 1] = lerp(frame.data[idx + 1], tint.g, 0.4);
+                    out[idx + 2] = lerp(frame.data[idx + 2], tint.b, 0.4);
+                    out[idx + 3] = omega * 255;
+                }
+
+                ctx.putImageData(stratumFrame, 0, 0);
+
+                // Cinematic Drift (Phase-based Oscillation)
+                conf.phase += state.driftVelocity * (1 + (i * 0.1));
+                const driftY = Math.sin(conf.phase) * (state.volumeSpread / (STRATA_COUNT - i + 1));
+                const zOffset = (i - (STRATA_COUNT / 2)) * -60;
+                const scale = 1 + (i * 0.05);
+
+                canvas.style.transform = `translateZ(${zOffset}px) translateY(${driftY}px) scale(${scale})`;
+            }
+        }
+
+        /**
+         * UTILS
+         */
+        function fastBlur(data, w, h, radius) {
+            const out = new Uint8ClampedArray(data.length);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    let r = 0, g = 0, b = 0, c = 0;
+                    for (let dy = -radius; dy <= radius; dy++) {
+                        for (let dx = -radius; dx <= radius; dx++) {
+                            const nx = x + dx, ny = y + dy;
+                            if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+                                const idx = (ny * w + nx) * 4;
+                                r += data[idx]; g += data[idx + 1]; b += data[idx + 2]; c++;
+                            }
+                        }
+                    }
+                    const oi = (y * w + x) * 4;
+                    out[oi] = r / c; out[oi + 1] = g / c; out[oi + 2] = b / c; out[oi + 3] = 255;
+                }
+            }
+            return out;
+        }
+
+        function drawMini(id, data, w, h) {
+            const c = document.getElementById(id);
+            c.width = w; c.height = h;
+            const ctx = c.getContext('2d');
+            const img = ctx.createImageData(w, h);
+            for (let i = 0; i < data.length; i++) {
+                const v = data[i];
+                img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+            }
+            ctx.putImageData(img, 0, 0);
+        }
+
+        function hexToRgb(hex) {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            return { r, g, b };
+        }
+
+        function lerp(a, b, t) { return a + (b - a) * t; }
+
+        init();
+    </script>
+</body>
+
+</html>
